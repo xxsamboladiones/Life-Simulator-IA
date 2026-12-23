@@ -46,6 +46,7 @@ POLÍTICA DE SONO E VARIEDADE:
 - Durma quando energy < 0.4.
 - Com energy > 0.6, NÃO durma — sua energia já está boa.
 - Não repita a mesma ação várias vezes seguidas: varie conforme suas necessidades e interesses.
+- Não repita pensamentos ou frases de memórias anteriores — cada ciclo é uma decisão nova.
 
 AÇÕES DISPONÍVEIS:
 %s

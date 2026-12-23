@@ -37,6 +37,18 @@ func _process(delta: float) -> void:
 # ---------- Eventos ----------
 
 func add_event(type: String, data: Dictionary = {}) -> void:
+	# evita echo chamber: pensamento repetido dentro dos últimos 10 não entra
+	if type == "thought":
+		var text := str(data.get("text", "")).strip_edges()
+		var checked := 0
+		for i in range(events.size() - 1, -1, -1):
+			var e: Dictionary = events[i]
+			if str(e.get("type", "")) == "thought":
+				if str(e.get("data", {}).get("text", "")).strip_edges() == text:
+					return
+				checked += 1
+				if checked >= 10:
+					break
 	events.append({
 		"t": Time.get_unix_time_from_system(),
 		"type": type,
@@ -117,3 +129,20 @@ func load_data() -> void:
 		knowledge = data.get("knowledge", {})
 		goals = data.get("goals", [])
 		preferences = data.get("preferences", {})
+		_dedupe_events()
+
+## Remove pensamentos duplicados dentro de uma janela dos últimos 10
+## (echo de sessões antigas onde o modelo repetia a mesma ideia).
+func _dedupe_events() -> void:
+	var out: Array = []
+	var recent_thoughts: Array = []
+	for e in events:
+		if e is Dictionary and str(e.get("type", "")) == "thought":
+			var text := str(e.get("data", {}).get("text", "")).strip_edges()
+			if text in recent_thoughts:
+				continue
+			recent_thoughts.append(text)
+			if recent_thoughts.size() > 10:
+				recent_thoughts.pop_front()
+		out.append(e)
+	events = out
