@@ -476,7 +476,6 @@ func decide() -> void:
 		int(config.get("memory", {}).get("recent_events_in_prompt", 12))
 	)
 	var messages := PromptBuilder.build_decision_messages(perception, memory_summary)
-	var epoch := _decision_epoch
 	# streaming: sem timeout artificial — o modelo decide o ritmo
 	var req_id: int = _ollama.chat(messages)
 	if req_id < 0:
