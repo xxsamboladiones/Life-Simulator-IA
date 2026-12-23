@@ -31,8 +31,11 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.anchor_left = 0.0
 	panel.anchor_right = 0.0
+	panel.anchor_top = 0.0
+	panel.anchor_bottom = 1.0
 	panel.offset_left = 10.0
 	panel.offset_right = 560.0
 	panel.offset_top = 60.0
@@ -208,8 +211,11 @@ class GraphCanvas extends Control:
 			draw_line(a, b, oc, w)
 			# seta simples na direção
 			var dir: Vector2 = (b - a).normalized()
-			var mid: Vector2 = a.lerp(b, 0.75)
-			draw_circle(mid, w * 1.5, oc)
+			var tip: Vector2 = a.lerp(b, 0.68)
+			var base: Vector2 = tip - dir * (7.0 + w)
+			var perp := Vector2(-dir.y, dir.x) * (3.5 + w)
+			var arrow := PackedVector2Array([tip, base + perp, base - perp])
+			draw_colored_polygon(arrow, oc)
 		# nós
 		var font := get_theme_default_font()
 		for id in _positions.keys():
