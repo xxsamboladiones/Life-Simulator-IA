@@ -502,8 +502,10 @@ func decide() -> void:
 	_apply_decision(data)
 
 func _force_sleep_reflex() -> void:
-	# corpo assume: cancela decisão pendente do LLM e dorme imediatamente
+	# corpo assume: cancela decisão e pesquisa pendentes antes de dormir.
 	_decision_epoch += 1
+	if state == State.RESEARCHING and researcher != null:
+		researcher.cancel()
 	if _chat_req > 0:
 		_ollama.cancel(_chat_req)
 	decision_in_progress = false
