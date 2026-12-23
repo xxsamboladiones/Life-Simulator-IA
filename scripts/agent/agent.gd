@@ -41,6 +41,8 @@ var _gen_active := 0
 var _needs_before: Dictionary = {}
 var _last_action_id := ""
 var _decision_epoch := 0  # incrementa quando um reflexo invalida decisão em voo
+var _state_save_timer := 0.0
+const STATE_SAVE_INTERVAL := 10.0
 
 const SPEED := 3.0
 const ARRIVE_DIST := 0.6
@@ -69,6 +71,7 @@ func _ready() -> void:
 	_ollama.request_finished.connect(_on_ollama_finished)
 	_load_configs()
 	add_to_group("agents")
+	call_deferred("_restore_simulation_state")
 	ollama_available = await _ollama.is_available()
 	memory.add_event("spawn", {"pos": [snappedf(global_position.x, 0.1), snappedf(global_position.z, 0.1)]})
 	# primeira decisão após curto delay para o mundo estabilizar
@@ -120,6 +123,93 @@ func _process(delta: float) -> void:
 	# necessidade crítica força reavaliação
 	_check_urgent_needs(delta)
 	_update_brain_state()
+	_state_save_timer += delta
+	if _state_save_timer >= STATE_SAVE_INTERVAL:
+		_state_save_timer = 0.0
+		_save_simulation_state()
+
+func _exit_tree() -> void:
+	_save_simulation_state()
+
+func _save_simulation_state() -> void:
+	if needs == null or _world == null or not is_inside_tree():
+		return
+	var object_states := {}
+	for obj in get_tree().get_nodes_in_group("interactables"):
+		if not (obj is Node3D):
+			continue
+		var object_id := str(obj.get("object_id"))
+		var state_data := {}
+		for property_name in ["is_occupied", "is_on", "research_progress", "lift_count", "state_info"]:
+			var value = obj.get(property_name)
+			if value != null:
+				state_data[property_name] = value
+		object_states[object_id] = state_data
+	var payload := {
+		"version": 1,
+		"saved_at": Time.get_unix_time_from_system(),
+		"world_elapsed_seconds": _world.elapsed_seconds,
+		"agent": {
+			"position": [global_position.x, global_position.y, global_position.z],
+			"rotation_y": rotation.y,
+			"needs": needs.snapshot(),
+			"current_action": current_action,
+			"state": int(state),
+			"action_elapsed": action_elapsed,
+			"action_duration": action_duration,
+			"needs_before": _needs_before,
+			"last_action_id": _last_action_id
+		},
+		"objects": object_states
+	}
+	get_node("/root/Database").save_json("simulation_state", payload)
+
+func _restore_simulation_state() -> void:
+	var payload = get_node("/root/Database").load_json("simulation_state")
+	if not (payload is Dictionary) or int(payload.get("version", 0)) != 1:
+		return
+	_world.elapsed_seconds = maxf(0.0, float(payload.get("world_elapsed_seconds", 0.0)))
+	var saved_agent = payload.get("agent", {})
+	if saved_agent is Dictionary:
+		var pos = saved_agent.get("position", [])
+		if pos is Array and pos.size() == 3:
+			global_position = Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+		rotation.y = float(saved_agent.get("rotation_y", rotation.y))
+		var saved_needs = saved_agent.get("needs", {})
+		if saved_needs is Dictionary:
+			for key in Needs.NEED_KEYS:
+				if saved_needs.has(key):
+					needs.set(key, clampf(float(saved_needs[key]), 0.0, 1.0))
+		current_action = saved_agent.get("current_action", {}) if saved_agent.get("current_action", {}) is Dictionary else {}
+		action_elapsed = maxf(0.0, float(saved_agent.get("action_elapsed", 0.0)))
+		action_duration = maxf(0.0, float(saved_agent.get("action_duration", 0.0)))
+		_needs_before = saved_agent.get("needs_before", {}) if saved_agent.get("needs_before", {}) is Dictionary else {}
+		_last_action_id = str(saved_agent.get("last_action_id", ""))
+		state = int(saved_agent.get("state", State.IDLE)) as State
+		if not current_action.is_empty():
+			var target_id := str(current_action.get("target", "none"))
+			target_node = _find_target_node(target_id)
+			if target_node != null and state == State.GOTO:
+				target_position = target_node.global_position + _interaction_offset(target_node)
+			elif state == State.RESEARCHING:
+				# Requisições HTTP/LLM não sobrevivem ao processo: encerra pesquisa interrompida.
+				current_action = {}
+				_needs_before = {}
+				state = State.IDLE
+			else:
+				if state == State.GOTO:
+					current_action = {}
+					state = State.IDLE
+					target_node = null
+	var saved_objects = payload.get("objects", {})
+	if saved_objects is Dictionary:
+		for obj in get_tree().get_nodes_in_group("interactables"):
+			var object_id := str(obj.get("object_id"))
+			var object_data = saved_objects.get(object_id, {})
+			if object_data is Dictionary:
+				for property_name in object_data.keys():
+					if property_name in ["is_occupied", "is_on", "research_progress", "lift_count", "state_info"]:
+						obj.set(property_name, object_data[property_name])
 
 func _update_brain_state() -> void:
 	if _chat_req > 0:
@@ -419,6 +509,8 @@ func _force_sleep_reflex() -> void:
 	})
 
 func _apply_decision(data: Dictionary) -> void:
+	if not current_action.is_empty():
+		_release_target()
 	# Não permita que JSON livre do LLM invente ações ou associe alvos incompatíveis.
 	var allowed_targets := {
 		"sleep": "bed", "research": "computer", "exercise": "weights",
