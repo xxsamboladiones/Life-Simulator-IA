@@ -175,11 +175,9 @@ func _contradict(from_id: String, to_id: String, keep_id: String, now: float) ->
 # ---------------- Aprendizado via Ollama (pesquisa/inferência) ----------------
 
 func add_inferred_concept(name: String, category := "conceito", desc := "", origin := "inferido") -> Dictionary:
-	var existed := concepts.has(_slug(name))
 	var concept := ensure_concept(name, category, origin, desc)
-	if not existed:
-		save_data()
-		neural_changed.emit()
+	save_data()
+	neural_changed.emit()
 	return concept
 
 func add_inferred_synapse(from_name: String, to_name: String, relation: String,
