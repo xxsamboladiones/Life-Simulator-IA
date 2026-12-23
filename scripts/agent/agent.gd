@@ -105,7 +105,9 @@ func _process(delta: float) -> void:
 		action_elapsed += delta
 		_apply_state_effects(delta)
 		# desperta quando a energia satura — não perde tempo dormindo "de sobra"
-		var done := action_elapsed >= action_duration \
+		var duration_elapsed := action_elapsed >= action_duration
+		var research_finished := state != State.RESEARCHING or _research_done
+		var done := (duration_elapsed and research_finished) \
 			or (state == State.SLEEPING and needs.energy >= 0.98)
 		if done:
 			_finish_action()
@@ -194,7 +196,18 @@ func _move_toward(dest: Vector3, delta: float) -> void:
 
 func _arrive() -> void:
 	if state == State.GOTO:
+		_interact_with_target()
 		_start_action_state()
+
+func _interact_with_target() -> void:
+	if target_node == null or not is_instance_valid(target_node):
+		return
+	if target_node.has_method("interact"):
+		target_node.interact(self)
+
+func _release_target() -> void:
+	if target_node != null and is_instance_valid(target_node) and target_node.has_method("finish_interaction"):
+		target_node.finish_interaction(self)
 
 # ---------------- Ações ----------------
 
@@ -249,6 +262,7 @@ func _apply_state_effects(delta: float) -> void:
 
 func _finish_action() -> void:
 	var action := str(current_action.get("action", "idle"))
+	_release_target()
 	var after := needs.snapshot()
 	var result := {
 			"action": action,
@@ -302,6 +316,9 @@ func _research_async(topic: String) -> void:
 	else:
 		memory.add_event("research_failed", {"topic": topic, "error": res.get("error", "")})
 	_research_done = true
+	# A atividade de pesquisa só termina depois que o pipeline real termina.
+	if str(current_action.get("action", "")) == "research" and action_elapsed >= action_duration:
+		_finish_action()
 
 # ---------------- Percepção ----------------
 
@@ -402,6 +419,20 @@ func _force_sleep_reflex() -> void:
 	})
 
 func _apply_decision(data: Dictionary) -> void:
+	# Não permita que JSON livre do LLM invente ações ou associe alvos incompatíveis.
+	var allowed_targets := {
+		"sleep": "bed", "research": "computer", "exercise": "weights",
+		"sit": "chair", "idle": "none", "observe": "none"
+	}
+	var requested_action := str(data.get("action", ""))
+	var requested_target := str(data.get("target", ""))
+	if not allowed_targets.has(requested_action) or str(allowed_targets.get(requested_action, "")) != requested_target:
+		memory.add_event("invalid_decision", {
+			"action": requested_action.substr(0, 80),
+			"target": requested_target.substr(0, 80)
+		})
+		_fallback_decide()
+		return
 	# ação interrompida ainda produziu efeitos: registra a experiência parcial
 	if current_action.size() > 0 and _needs_before.size() > 0 and _neural != null:
 		_neural.learn_experience(
