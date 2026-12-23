@@ -41,6 +41,7 @@ var _gen_active := 0
 var _needs_before: Dictionary = {}
 var _last_action_id := ""
 var _decision_epoch := 0  # incrementa quando um reflexo invalida decisão em voo
+var _sleep_energy_start := -1.0  # energia ao deitar — early-wake exige ganho real
 var _state_save_timer := 0.0
 const STATE_SAVE_INTERVAL := 10.0
 
@@ -107,11 +108,15 @@ func _process(delta: float) -> void:
 	if current_action.size() > 0 and state != State.GOTO:
 		action_elapsed += delta
 		_apply_state_effects(delta)
-		# desperta quando a energia satura — não perde tempo dormindo "de sobra"
+		# desperta quando a energia satura — não perde tempo dormindo "de sobra".
+		# exige ganho real: se já estava cheia ao deitar, não encerra no 1º frame
+		var rested := needs.energy >= 0.98 \
+			and _sleep_energy_start >= 0.0 \
+			and needs.energy > _sleep_energy_start + 0.01
 		var duration_elapsed := action_elapsed >= action_duration
 		var research_finished := state != State.RESEARCHING or _research_done
 		var done := (duration_elapsed and research_finished) \
-			or (state == State.SLEEPING and needs.energy >= 0.98)
+			or (state == State.SLEEPING and rested)
 		if done:
 			_finish_action()
 	# heartbeat: reavalia periodicamente quando livre
@@ -314,6 +319,7 @@ func _start_action_state() -> void:
 	match action:
 		"sleep":
 			state = State.SLEEPING
+			_sleep_energy_start = needs.energy
 		"research":
 			state = State.RESEARCHING
 			_research_done = false
@@ -548,6 +554,13 @@ func _apply_decision(data: Dictionary) -> void:
 	var duration := clampf(float(data.get("duration_seconds", 30.0)),
 		float(config.get("decision", {}).get("min_action_seconds", 15.0)),
 		float(config.get("decision", {}).get("max_action_seconds", 240.0)))
+	# saciedade: não volta a dormir com energia cheia — evita loop de sono
+	if action == "sleep" and needs.energy >= 0.9:
+		memory.add_event("decision_adjusted", {
+			"requested": "sleep", "energy": needs.energy})
+		action = "observe"
+		target = "none"
+		duration = minf(duration, 30.0)
 	if thought != "":
 		thought_logged.emit(thought)
 		memory.add_event("thought", {"text": thought})
@@ -577,9 +590,10 @@ func _apply_decision(data: Dictionary) -> void:
 		action_duration = duration
 		_begin_timed_state()
 	action_started.emit(action, target)
+	# pensamento já foi gravado como evento "thought" — não duplicar aqui
 	memory.add_event("decision", {
 		"action": action, "target": target,
-		"duration": duration, "thought": thought
+		"duration": duration
 	})
 	_save_simulation_state()
 
