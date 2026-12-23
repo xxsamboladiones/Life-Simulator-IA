@@ -92,8 +92,9 @@ func _build_ui() -> void:
 	_log = RichTextLabel.new()
 	_log.bbcode_enabled = false
 	_log.scroll_following = true
+	_log.scroll_active = true
 	_log.custom_minimum_size = Vector2(280, 120)
-	_log.fit_content = true
+	_log.fit_content = false
 	vbox.add_child(_log)
 
 	var mem_btn := Button.new()
