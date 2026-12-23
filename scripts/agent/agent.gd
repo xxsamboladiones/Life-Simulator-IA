@@ -165,6 +165,7 @@ func _save_simulation_state() -> void:
 	get_node("/root/Database").save_json("simulation_state", payload)
 
 func _restore_simulation_state() -> void:
+	var interrupted_research_target := ""
 	var payload = get_node("/root/Database").load_json("simulation_state")
 	if not (payload is Dictionary) or int(payload.get("version", 0)) != 1:
 		return
@@ -177,7 +178,7 @@ func _restore_simulation_state() -> void:
 		rotation.y = float(saved_agent.get("rotation_y", rotation.y))
 		var saved_needs = saved_agent.get("needs", {})
 		if saved_needs is Dictionary:
-			for key in Needs.NEED_KEYS:
+			for key in ["energy", "boredom", "curiosity", "conditioning", "wellbeing"]:
 				if saved_needs.has(key):
 					needs.set(key, clampf(float(saved_needs[key]), 0.0, 1.0))
 		current_action = saved_agent.get("current_action", {}) if saved_agent.get("current_action", {}) is Dictionary else {}
@@ -193,6 +194,7 @@ func _restore_simulation_state() -> void:
 				target_position = target_node.global_position + _interaction_offset(target_node)
 			elif state == State.RESEARCHING:
 				# Requisições HTTP/LLM não sobrevivem ao processo: encerra pesquisa interrompida.
+				interrupted_research_target = target_id
 				current_action = {}
 				_needs_before = {}
 				state = State.IDLE
@@ -210,6 +212,10 @@ func _restore_simulation_state() -> void:
 				for property_name in object_data.keys():
 					if property_name in ["is_occupied", "is_on", "research_progress", "lift_count", "state_info"]:
 						obj.set(property_name, object_data[property_name])
+	if interrupted_research_target != "":
+		var interrupted_object := _find_target_node(interrupted_research_target)
+		if interrupted_object != null and interrupted_object.has_method("finish_interaction"):
+			interrupted_object.finish_interaction(self)
 
 func _update_brain_state() -> void:
 	if _chat_req > 0:
@@ -389,6 +395,7 @@ func _finish_action() -> void:
 	current_action = {}
 	target_node = null
 	state = State.IDLE
+	_save_simulation_state()
 	# ciclo: termina -> observa resultado -> decide próxima
 	decide()
 
