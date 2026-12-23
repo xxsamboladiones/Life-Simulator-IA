@@ -21,7 +21,6 @@ var model: String = "qwen2.5:3b"
 
 const MAX_CONCURRENT := 2
 const LOG_CAP := 100
-const LOG_PATH := "user://data/ollama_generations.json"
 
 var generation_log: Array = []
 
