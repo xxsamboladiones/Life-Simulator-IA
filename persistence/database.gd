@@ -44,12 +44,19 @@ func save_json(key: String, data: Variant) -> bool:
 	return true
 
 func load_json(key: String):
-	var f := FileAccess.open(_path(key), FileAccess.READ)
-	if f == null:
-		return null
-	var parsed = JSON.parse_string(f.get_as_text())
-	f.close()
-	return parsed
+	for candidate in [_path(key), _path(key) + ".bak"]:
+		if not FileAccess.file_exists(candidate):
+			continue
+		var f := FileAccess.open(candidate, FileAccess.READ)
+		if f == null:
+			continue
+		var parsed = JSON.parse_string(f.get_as_text())
+		f.close()
+		if parsed != null:
+			if candidate.ends_with(".bak"):
+				push_warning("Database: recuperando " + key + " do backup")
+			return parsed
+	return null
 
 func has_key(key: String) -> bool:
 	return FileAccess.file_exists(_path(key))
