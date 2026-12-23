@@ -10,6 +10,8 @@ var _thought_label: Label
 var _clock_label: Label
 var _bars := {}
 var _log: RichTextLabel
+var _log_buf: Array[String] = []
+const MAX_LOG_LINES := 50
 var _last_thought := ""
 var _mem_panel: PanelContainer
 var _mem_box: VBoxContainer
@@ -29,9 +31,12 @@ func _on_thought(t: String) -> void:
 	_thought_label.text = "> " + t
 
 func _on_action_started(a: String, t: String) -> void:
-	_log.push_color(Color(0.5, 0.8, 1.0))
-	_log.add_text("[%s] %s -> %s\n" % [_world.clock_string(), a, t])
-	_log.push_color(Color(0.8, 0.8, 0.8))
+	_log_buf.append("[%s] %s -> %s" % [_world.clock_string(), a, t])
+	if _log_buf.size() > MAX_LOG_LINES:
+		_log_buf.pop_front()
+	_log.clear()
+	for line in _log_buf:
+		_log.add_text(line + "\n")
 
 func _build_ui() -> void:
 	var panel := PanelContainer.new()
@@ -95,6 +100,7 @@ func _build_ui() -> void:
 	_log.scroll_active = true
 	_log.custom_minimum_size = Vector2(280, 120)
 	_log.fit_content = false
+	_log.add_theme_color_override("default_color", Color(0.55, 0.75, 0.95))
 	vbox.add_child(_log)
 
 	var mem_btn := Button.new()
