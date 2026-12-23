@@ -185,7 +185,7 @@ func _restore_simulation_state() -> void:
 		action_duration = maxf(0.0, float(saved_agent.get("action_duration", 0.0)))
 		_needs_before = saved_agent.get("needs_before", {}) if saved_agent.get("needs_before", {}) is Dictionary else {}
 		_last_action_id = str(saved_agent.get("last_action_id", ""))
-		state = int(saved_agent.get("state", State.IDLE)) as State
+		state = clampi(int(saved_agent.get("state", State.IDLE)), State.IDLE, State.OBSERVING)
 		if not current_action.is_empty():
 			var target_id := str(current_action.get("target", "none"))
 			target_node = _find_target_node(target_id)
