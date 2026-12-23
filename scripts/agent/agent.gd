@@ -216,6 +216,7 @@ func _restore_simulation_state() -> void:
 		var interrupted_object := _find_target_node(interrupted_research_target)
 		if interrupted_object != null and interrupted_object.has_method("finish_interaction"):
 			interrupted_object.finish_interaction(self)
+		target_node = null
 
 func _update_brain_state() -> void:
 	if _chat_req > 0:
@@ -294,6 +295,7 @@ func _arrive() -> void:
 	if state == State.GOTO:
 		_interact_with_target()
 		_start_action_state()
+		_save_simulation_state()
 
 func _interact_with_target() -> void:
 	if target_node == null or not is_instance_valid(target_node):
@@ -580,6 +582,7 @@ func _apply_decision(data: Dictionary) -> void:
 		"action": action, "target": target,
 		"duration": duration, "thought": thought
 	})
+	_save_simulation_state()
 
 func _find_target_node(target_id: String) -> Node3D:
 	if target_id == "" or target_id == "none":
@@ -640,3 +643,4 @@ func _fallback_decide() -> void:
 		_begin_timed_state()
 	action_started.emit(action, target)
 	memory.add_event("fallback_decision", {"action": action, "urgent_need": urgent})
+	_save_simulation_state()
