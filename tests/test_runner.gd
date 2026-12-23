@@ -110,7 +110,7 @@ func _test_neural_brain() -> void:
 	# 11) spreading activation segue sinapses direcionais em mais de um salto.
 	nb3.add_inferred_synapse("Semente teste", "Nó intermediário", "ativa", 0.95, {}, "pesquisa")
 	nb3.add_inferred_synapse("Nó intermediário", "Destino propagado", "alcança", 0.95, {}, "pesquisa")
-	var spread := nb3.recall_for_agent(_needs_dict(), "", ["Semente teste"])
+	var spread := nb3.recall_for_agent(_needs_dict(1.0, 0.0, 1.0, 1.0, 1.0), "", ["Semente teste"])
 	var reached := false
 	for concept in spread.get("concepts", []):
 		if str(concept.get("name", "")) == "Destino propagado" and concept.get("path", []).size() >= 3:
