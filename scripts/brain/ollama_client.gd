@@ -12,6 +12,7 @@ signal request_started(kind: String, request_id: int)
 signal stream_chunk(kind: String, request_id: int, delta: String)
 signal request_finished(kind: String, request_id: int, result: Dictionary)
 signal availability_changed(available: bool)
+signal availability_check_finished(available: bool)
 
 enum ErrorKind { NONE, BUSY, CONNECTION, HTTP, PARSE, CANCELLED, EMPTY }
 
@@ -32,6 +33,7 @@ var _cache: Dictionary = {"checked": false, "ok": false, "msec": 0}
 var _tags_epoch := 0
 var _tags_done_epoch := -1
 var _tags_ok := false
+var _tags_check_in_progress := false
 
 func _ready() -> void:
 	_tags_http = HTTPRequest.new()
@@ -317,25 +319,42 @@ func is_available(force := false) -> bool:
 		var age := now - int(_cache.get("msec", 0))
 		if _cache["ok"] or (not force and age < RECHECK_INTERVAL_MS):
 			return _cache["ok"]
+	# Todas as chamadas concorrentes compartilham o mesmo check HTTP.
+	if _tags_check_in_progress:
+		return await availability_check_finished
+	_tags_check_in_progress = true
 	_tags_epoch += 1
 	var epoch := _tags_epoch
+	_tags_done_epoch = -1
+	_tags_ok = false
 	var err := _tags_http.request(base_url + "/api/tags", [], HTTPClient.METHOD_GET)
 	if err != OK:
-		_cache = {"checked": true, "ok": false, "msec": now}
-		availability_changed.emit(false)
+		_complete_availability_check(false, now, epoch)
 		return false
 	var deadline := now + 5000
-	while Time.get_ticks_msec() < deadline:
-		if _tags_done_epoch == epoch:
-			break
+	while Time.get_ticks_msec() < deadline and _tags_done_epoch != epoch:
 		await get_tree().process_frame
-	var was: bool = _cache["ok"]
-	_cache = {"checked": true, "ok": _tags_ok, "msec": now}
-	if was != _cache["ok"]:
-		availability_changed.emit(_cache["ok"])
+	if _tags_done_epoch != epoch:
+		# Não deixa uma requisição antiga presa ocupando o HTTPRequest.
+		_tags_http.cancel_request()
+		_complete_availability_check(false, now, epoch)
+		return false
+	_complete_availability_check(_tags_ok, now, epoch)
 	return _cache["ok"]
 
+func _complete_availability_check(ok: bool, started_at: int, epoch: int) -> void:
+	if epoch != _tags_epoch or not _tags_check_in_progress:
+		return
+	var was: bool = _cache["ok"]
+	_cache = {"checked": true, "ok": ok, "msec": started_at}
+	_tags_check_in_progress = false
+	if was != ok:
+		availability_changed.emit(ok)
+	availability_check_finished.emit(ok)
+
 func _on_tags_completed(_result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if not _tags_check_in_progress:
+		return
 	_tags_done_epoch = _tags_epoch
 	_tags_ok = false
 	if response_code != 200:
