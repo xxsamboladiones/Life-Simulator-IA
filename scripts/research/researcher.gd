@@ -23,6 +23,8 @@ const MAX_EXTRACT_CHARS := 6000
 var history: Array = []
 var current: Dictionary = {}
 var _research_active := false
+var _cancel_requested := false
+var _active_ollama_request_id := -1
 
 var _ollama
 var _neural
@@ -46,9 +48,20 @@ func research(topic: String) -> Dictionary:
 	if _research_active:
 		return {"ok": false, "error": "já existe uma pesquisa em andamento", "topic": topic}
 	_research_active = true
+	_cancel_requested = false
 	var result: Dictionary = await _run_research(topic)
 	_research_active = false
 	return result
+
+func cancel() -> void:
+	if not _research_active:
+		return
+	_cancel_requested = true
+	if _active_ollama_request_id > 0:
+		_ollama.cancel(_active_ollama_request_id)
+		_active_ollama_request_id = -1
+	if _http != null:
+		_http.cancel_request()
 
 func _run_research(topic: String) -> Dictionary:
 	current = {
@@ -59,11 +72,17 @@ func _run_research(topic: String) -> Dictionary:
 
 	# 1) Ollama formula a pergunta de pesquisa
 	var query := await _generate_query(topic)
+	if _cancel_requested:
+		_finish_failed("pesquisa cancelada", {"topic": topic})
+		return {"ok": false, "error": "pesquisa cancelada", "topic": topic}
 	current["query"] = query
 	_emit("query_generated", {"topic": topic, "query": query})
 
 	# 2) Fontes reais: Wikipedia opensearch (com fallback para o tópico)
 	var sources := await _find_sources(query)
+	if _cancel_requested:
+		_finish_failed("pesquisa cancelada", {"topic": topic, "query": query})
+		return {"ok": false, "error": "pesquisa cancelada", "topic": topic}
 	if sources.is_empty() and query != topic:
 		query = topic
 		current["query"] = query
@@ -82,6 +101,9 @@ func _run_research(topic: String) -> Dictionary:
 	for source in sources:
 		_emit("source_opened", {"title": source.get("title", ""), "url": source.get("url", "")})
 		var page := await _read_source(source)
+		if _cancel_requested:
+			_finish_failed("pesquisa cancelada", {"topic": topic, "query": query})
+			return {"ok": false, "error": "pesquisa cancelada", "topic": topic}
 		if page.is_empty():
 			continue
 		var extract: String = str(page.get("extract", ""))
@@ -99,6 +121,9 @@ func _run_research(topic: String) -> Dictionary:
 	current["stage"] = "extracting"
 	var corpus := "\n\n".join(extracts).substr(0, MAX_EXTRACT_CHARS)
 	var extraction := await _extract_knowledge(topic, query, corpus, sources)
+	if _cancel_requested:
+		_finish_failed("pesquisa cancelada", {"topic": topic, "query": query})
+		return {"ok": false, "error": "pesquisa cancelada", "topic": topic}
 	current["concepts"] = int(extraction.get("concepts", 0))
 	current["relations"] = int(extraction.get("relations", 0))
 	_emit("knowledge_extracted", {
@@ -126,8 +151,11 @@ Responda APENAS com as palavras-chave, sem explicações nem pontuação.""" % t
 	var req: int = _ollama.generate(prompt)
 	if req < 0:
 		return topic
+	_active_ollama_request_id = req
 	var res: Dictionary = await _ollama.wait_result(req)
-	if not res.get("ok", false):
+	if _active_ollama_request_id == req:
+		_active_ollama_request_id = -1
+	if _cancel_requested or not res.get("ok", false):
 		return topic
 	var q := str(res.get("content", "")).strip_edges().trim_prefix("\"").trim_suffix("\"")
 	return q if q.length() > 3 else topic
@@ -186,8 +214,11 @@ Responda APENAS JSON: {"summary":"...","concepts":[...],"relations":[...]}""" % 
 	var req: int = _ollama.chat(messages, true)
 	if req < 0:
 		return {"summary": corpus.substr(0, 300), "concepts": 0, "relations": 0}
+	_active_ollama_request_id = req
 	var res: Dictionary = await _ollama.wait_result(req)
-	if not res.get("ok", false):
+	if _active_ollama_request_id == req:
+		_active_ollama_request_id = -1
+	if _cancel_requested or not res.get("ok", false):
 		return {"summary": corpus.substr(0, 300), "concepts": 0, "relations": 0}
 	var parsed = res.get("parsed", {})
 	if not (parsed is Dictionary):
