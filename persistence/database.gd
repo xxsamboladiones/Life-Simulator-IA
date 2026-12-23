@@ -26,6 +26,21 @@ func save_json(key: String, data: Variant) -> bool:
 	var abs_destination := ProjectSettings.globalize_path(destination)
 	var abs_temporary := ProjectSettings.globalize_path(temporary)
 	var abs_backup := ProjectSettings.globalize_path(backup)
+	# Resolve backup left by a crash before starting another rotation.
+	if FileAccess.file_exists(abs_backup):
+		var main_valid := false
+		if FileAccess.file_exists(destination):
+			var existing := FileAccess.open(destination, FileAccess.READ)
+			if existing != null:
+				main_valid = JSON.parse_string(existing.get_as_text()) != null
+				existing.close()
+		if main_valid:
+			DirAccess.remove_absolute(abs_backup)
+		elif not FileAccess.file_exists(destination):
+			DirAccess.rename_absolute(abs_backup, abs_destination)
+		else:
+			DirAccess.remove_absolute(abs_destination)
+			DirAccess.rename_absolute(abs_backup, abs_destination)
 	var had_previous := FileAccess.file_exists(destination)
 	if had_previous:
 		var backup_error := DirAccess.rename_absolute(abs_destination, abs_backup)
