@@ -175,7 +175,12 @@ func _contradict(from_id: String, to_id: String, keep_id: String, now: float) ->
 # ---------------- Aprendizado via Ollama (pesquisa/inferência) ----------------
 
 func add_inferred_concept(name: String, category := "conceito", desc := "", origin := "inferido") -> Dictionary:
-	return ensure_concept(name, category, origin, desc)
+	var existed := concepts.has(_slug(name))
+	var concept := ensure_concept(name, category, origin, desc)
+	if not existed:
+		save_data()
+		neural_changed.emit()
+	return concept
 
 func add_inferred_synapse(from_name: String, to_name: String, relation: String,
 		confidence := 0.4, evidence := {}, origin := "inferido") -> Dictionary:
@@ -191,6 +196,14 @@ func add_inferred_synapse(from_name: String, to_name: String, relation: String,
 		if s["evidence"].size() > EVIDENCE_CAP:
 			s["evidence"] = s["evidence"].slice(s["evidence"].size() - EVIDENCE_CAP)
 		s["updated"] = now
+		s["last_seen"] = now
+		if _origin_rank(origin) > _origin_rank(str(s.get("origin", "inferido"))):
+			s["origin"] = origin
+		s["history"].append({"ts": now, "op": "reinforce", "sig": 0.2})
+		if s["history"].size() > HISTORY_CAP:
+			s["history"] = s["history"].slice(s["history"].size() - HISTORY_CAP)
+		save_data()
+		neural_changed.emit()
 		return s
 	var s := {
 		"id": id, "from": from_c["id"], "to": to_c["id"], "relation": relation,
@@ -271,41 +284,56 @@ func save_data() -> void:
 		"concepts": concepts,
 		"synapses": synapses
 	}
-	var text := JSON.stringify(data)
+	var payload := JSON.stringify(data)
 	var tmp := save_path + ".tmp"
+	var abs_tmp := ProjectSettings.globalize_path(tmp)
+	var abs_dest := ProjectSettings.globalize_path(save_path)
+	var abs_bak := abs_dest + ".bak"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(save_path.get_base_dir()))
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		push_error("NeuralBrain: falha ao gravar tmp")
 		return
-	f.store_string(text)
+	f.store_string(payload)
+	f.flush()
 	f.close()
-	# troca atômica: dest -> .bak, tmp -> dest, remove .bak
-	var abs_tmp := ProjectSettings.globalize_path(tmp)
-	var abs_dest := ProjectSettings.globalize_path(save_path)
-	var abs_bak := abs_dest + ".bak"
-	if FileAccess.file_exists(save_path):
-		DirAccess.rename_absolute(abs_dest, abs_bak)
+	var had_dest := FileAccess.file_exists(save_path)
+	if had_dest:
+		var backup_err := DirAccess.rename_absolute(abs_dest, abs_bak)
+		if backup_err != OK:
+			DirAccess.remove_absolute(abs_tmp)
+			push_error("NeuralBrain: não foi possível preservar o save anterior")
+			return
 	var err := DirAccess.rename_absolute(abs_tmp, abs_dest)
 	if err != OK:
-		# fallback: cópia direta
-		var f2 := FileAccess.open(save_path, FileAccess.WRITE)
-		if f2:
-			f2.store_string(text)
-			f2.close()
+		if had_dest and FileAccess.file_exists(abs_bak):
+			DirAccess.rename_absolute(abs_bak, abs_dest)
+		push_error("NeuralBrain: falha ao promover save temporário (%d)" % err)
+		return
 	if FileAccess.file_exists(abs_bak):
 		DirAccess.remove_absolute(abs_bak)
 
 func load_data() -> void:
-	if not FileAccess.file_exists(save_path):
-		return
-	var f := FileAccess.open(save_path, FileAccess.READ)
-	if f == null:
-		return
-	var parsed = JSON.parse_string(f.get_as_text())
-	f.close()
+	var parsed: Variant = null
+	var source_path := save_path
+	for candidate in [save_path, save_path + ".bak"]:
+		if not FileAccess.file_exists(candidate):
+			continue
+		var f := FileAccess.open(candidate, FileAccess.READ)
+		if f == null:
+			continue
+		var candidate_data = JSON.parse_string(f.get_as_text())
+		f.close()
+		if candidate_data is Dictionary and candidate_data.get("concepts", {}) is Dictionary and candidate_data.get("synapses", {}) is Dictionary:
+			parsed = candidate_data
+			source_path = candidate
+			break
 	if not (parsed is Dictionary):
-		push_error("NeuralBrain: save corrompido, ignorado")
+		if FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path + ".bak"):
+			push_error("NeuralBrain: save principal e backup inválidos")
 		return
+	if source_path != save_path:
+		push_warning("NeuralBrain: recuperando dados do backup")
 	# ids são chaves únicas -> recuperação não duplica
 	var raw_concepts = parsed.get("concepts", {})
 	var raw_synapses = parsed.get("synapses", {})
