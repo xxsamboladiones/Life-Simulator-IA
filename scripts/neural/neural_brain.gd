@@ -45,6 +45,73 @@ func _ready() -> void:
 func _slug(name: String) -> String:
 	return name.to_lower().strip_edges().replace(" ", "_")
 
+const _ACCENT_MAP := {
+	"á": "a", "à": "a", "â": "a", "ã": "a", "ä": "a",
+	"é": "e", "ê": "e", "ë": "e",
+	"í": "i", "î": "i", "ï": "i",
+	"ó": "o", "ô": "o", "õ": "o", "ö": "o",
+	"ú": "u", "û": "u", "ü": "u",
+	"ç": "c", "ñ": "n"
+}
+
+## Normaliza para comparação: minúsculas, sem acento, só alfanumérico.
+func _norm(name: String) -> String:
+	var s := name.to_lower().strip_edges()
+	var out := ""
+	for i in s.length():
+		var ch := s[i]
+		if _ACCENT_MAP.has(ch):
+			out += _ACCENT_MAP[ch]
+		else:
+			var u := ch.unicode_at(0)
+			if (u >= 97 and u <= 122) or (u >= 48 and u <= 57):
+				out += ch
+	return out
+
+func _levenshtein(a: String, b: String) -> int:
+	var n := a.length()
+	var m := b.length()
+	if n == 0:
+		return m
+	if m == 0:
+		return n
+	var prev := PackedInt32Array()
+	var curr := PackedInt32Array()
+	prev.resize(m + 1)
+	curr.resize(m + 1)
+	for j in m + 1:
+		prev[j] = j
+	for i in range(1, n + 1):
+		curr[0] = i
+		for j in range(1, m + 1):
+			var cost := 0 if a[i - 1] == b[j - 1] else 1
+			curr[j] = mini(mini(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+		var tmp := prev
+		prev = curr
+		curr = tmp
+	return prev[m]
+
+## Encontra conceito existente "quase igual" (ex: "Generativa" vs "Gênestiva").
+## Conservador: mesma inicial + distância pequena — não funde conceitos distintos.
+func _find_similar_concept(name: String) -> String:
+	var nid := _norm(name)
+	if nid.length() < 4:
+		return ""
+	var best_id := ""
+	var best_d := 99
+	var max_d := 1 if nid.length() <= 10 else 2
+	for id in concepts.keys():
+		var cid := _norm(str(concepts[id].get("name", id)))
+		if cid.is_empty() or cid[0] != nid[0]:
+			continue
+		var d := _levenshtein(nid, cid)
+		if d < best_d:
+			best_d = d
+			best_id = id
+	if best_d <= max_d:
+		return best_id
+	return ""
+
 func _origin_rank(origin: String) -> int:
 	match origin:
 		"experiencia": return 3
@@ -54,6 +121,11 @@ func _origin_rank(origin: String) -> int:
 func ensure_concept(name: String, category := "conceito", origin := "experiencia", desc := "") -> Dictionary:
 	var id := _slug(name)
 	var now := Time.get_unix_time_from_system()
+	# fuzzy match: reutiliza conceito quase igual em vez de duplicar
+	if not concepts.has(id):
+		var sim := _find_similar_concept(name)
+		if sim != "":
+			id = sim
 	if concepts.has(id):
 		var c: Dictionary = concepts[id]
 		c["last_seen"] = now

@@ -636,6 +636,16 @@ func _apply_decision(data: Dictionary) -> void:
 		action = str(alt["action"])
 		target = str(alt["target"])
 		duration = float(alt["duration"])
+	# pesquisa sem tópico válido não pode executar (geraria fontes aleatórias)
+	if action == "research":
+		var topic_raw: Variant = data.get("topic")
+		var topic_str := str(topic_raw) if topic_raw is String else ""
+		if topic_str.strip_edges().length() < 3:
+			memory.add_event("decision_adjusted", {
+				"requested": "research", "reason": "empty_topic"})
+			action = "observe"
+			target = "none"
+			duration = minf(duration, 30.0)
 	if thought != "":
 		thought_logged.emit(thought)
 		memory.add_event("thought", {"text": thought})

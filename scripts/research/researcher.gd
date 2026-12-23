@@ -45,6 +45,8 @@ func _emit(type: String, data: Dictionary = {}) -> void:
 
 ## Pesquisa um tema. Retorna {ok, summary, concepts, sources, error}.
 func research(topic: String) -> Dictionary:
+	if topic.strip_edges().length() < 3:
+		return {"ok": false, "error": "tópico vazio ou inválido", "topic": topic}
 	if _research_active:
 		return {"ok": false, "error": "já existe uma pesquisa em andamento", "topic": topic}
 	_research_active = true
