@@ -557,8 +557,9 @@ func _apply_decision(data: Dictionary) -> void:
 	var duration := clampf(float(data.get("duration_seconds", 30.0)),
 		float(config.get("decision", {}).get("min_action_seconds", 15.0)),
 		float(config.get("decision", {}).get("max_action_seconds", 240.0)))
-	# saciedade: não volta a dormir com energia cheia — evita loop de sono
-	if action == "sleep" and needs.energy >= 0.9:
+	# saciedade: não volta a dormir sem estar cansada — evita loop de sono.
+	# alinhado à política do prompt (dormir < ~0.4; zona cinza até 0.65)
+	if action == "sleep" and needs.energy >= 0.65:
 		memory.add_event("decision_adjusted", {
 			"requested": "sleep", "energy": needs.energy})
 		action = "observe"
