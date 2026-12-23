@@ -381,17 +381,9 @@ func _log_generation(result: Dictionary) -> void:
 	_save_log()
 
 func _save_log() -> void:
-	var f := FileAccess.open(LOG_PATH, FileAccess.WRITE)
-	if f == null:
-		return
-	f.store_string(JSON.stringify(generation_log, "  "))
-	f.close()
+	get_node("/root/Database").save_json("ollama_generations", generation_log)
 
 func _load_log() -> void:
-	var f := FileAccess.open(LOG_PATH, FileAccess.READ)
-	if f == null:
-		return
-	var data = JSON.parse_string(f.get_as_text())
-	f.close()
+	var data = get_node("/root/Database").load_json("ollama_generations")
 	if data is Array:
 		generation_log = data
