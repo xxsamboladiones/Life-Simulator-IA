@@ -12,7 +12,11 @@ var state_info: String = "desligado"
 func _ready() -> void:
 	add_to_group("interactables")
 
-func interact(agent: Node) -> void:
-	is_on = !is_on
-	state_info = "ligado" if is_on else "desligado"
+func interact(_agent: Node) -> void:
+	is_on = true
+	state_info = "ligado"
 	print("Computer is now: " + state_info)
+
+func finish_interaction(_agent: Node) -> void:
+	is_on = false
+	state_info = "desligado"
