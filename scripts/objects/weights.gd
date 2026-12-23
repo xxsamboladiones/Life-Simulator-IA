@@ -12,6 +12,7 @@ var state_info: String = "disponível"
 func _ready() -> void:
 	add_to_group("interactables")
 
-func interact(agent: Node) -> void:
+func interact(_agent: Node) -> void:
 	lift_count += 1
+	state_info = "utilizados %d vezes" % lift_count
 	print("Agent lifted weights. Count: %d" % lift_count)
