@@ -1,24 +1,13 @@
-[gd_scene load_steps=4 format=3 uid="uid://bed_scene_uid"]
+[gd_scene load_steps=3 format=3 uid="uid://bed_scene_uid"]
 
 [ext_resource type="Script" path="res://scripts/objects/bed.gd" id="1_bed"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_bed"]
-size = Vector3(2.0, 0.5, 1.0)
-
-[sub_resource type="StandardMaterial3D" id="Material_bed"]
-albedo_color = Color(0.5, 0.3, 0.3, 1)
-
-[sub_resource type="BoxMesh" id="BoxMesh_bed"]
-material = SubResource("Material_bed")
-size = Vector3(2.0, 0.5, 1.0)
+size = Vector3(2.0, 0.6, 1.2)
 
 [node name="Bed" type="StaticBody3D"]
 script = ExtResource("1_bed")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
 shape = SubResource("BoxShape3D_bed")
-
-[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
-mesh = SubResource("BoxMesh_bed")
