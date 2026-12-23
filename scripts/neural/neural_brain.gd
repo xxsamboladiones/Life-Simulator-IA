@@ -218,63 +218,102 @@ func add_inferred_synapse(from_name: String, to_name: String, relation: String,
 
 # ---------------- Recuperação de contexto ----------------
 
-## Retorna subgrafo relevante para a próxima decisão.
+## Recupera contexto por ativação lexical + propagação direcional limitada.
+## A ativação só percorre sinapses from -> to, com decaimento por peso/confiança.
 func recall_for_agent(needs_snap: Dictionary, last_action_id: String, goals: Array, limit_concepts := 6) -> Dictionary:
-	var terms: Array = []  # [texto, peso]
+	var terms: Array = []
 	for need in needs_snap.keys():
-		var v := float(needs_snap[need])
-		var badness := v if need == "boredom" else (1.0 - v)
+		var value := float(needs_snap[need])
+		var badness := value if need == "boredom" else (1.0 - value)
 		if badness > 0.45:
 			terms.append([str(NEEDS.get(need, need)), 3])
 	var last_label := ""
 	if last_action_id != "":
 		last_label = _action_label(last_action_id).to_lower()
 		terms.append([_action_label(last_action_id), 1])
-	for g in goals:
-		terms.append([str(g), 3])
+	for goal in goals:
+		terms.append([str(goal), 3])
 
-	# score de conceitos
-	var scored: Array = []
+	# Ativação inicial: correspondências lexicais com necessidades e objetivos.
+	var activation := {}
+	var paths := {}
 	for id in concepts.keys():
-		var c: Dictionary = concepts[id]
-		# não re-sugerir a ação que acabou de ser executada (evita loop de repetição)
-		if last_label != "" and str(c.get("name", "")).to_lower() == last_label:
+		var concept: Dictionary = concepts[id]
+		var name := str(concept.get("name", "")).to_lower()
+		if last_label != "" and name == last_label:
 			continue
-		var score := 0
-		var cname := str(c["name"]).to_lower()
-		for t in terms:
-			var tl := str(t[0]).to_lower()
-			if tl != "" and (cname.contains(tl) or tl.contains(cname)):
-				score += int(t[1])
-		if str(c.get("category")) == "necessidade":
-			score += 1
-		if score > 0:
-			scored.append([score, c])
-	scored.sort_custom(func(a, b): return a[0] > b[0])
+		var lexical_score := 0.0
+		for term in terms:
+			var text := str(term[0]).to_lower()
+			if text != "" and (name.contains(text) or text.contains(name)):
+				lexical_score += float(term[1])
+		if str(concept.get("category", "")) == "necessidade":
+			lexical_score += 0.25
+		if lexical_score > 0.0:
+			activation[id] = minf(1.0, lexical_score / 3.0)
+			paths[id] = [str(concept.get("name", id))]
+
+	# Spreading activation: no máximo 3 saltos, apenas seguindo from -> to.
+	for hop in range(3):
+		var next_activation := activation.duplicate()
+		var next_paths := paths.duplicate(true)
+		for synapse_id in synapses.keys():
+			var synapse: Dictionary = synapses[synapse_id]
+			var from_id := str(synapse.get("from", ""))
+			var to_id := str(synapse.get("to", ""))
+			var source_activation := float(activation.get(from_id, 0.0))
+			if source_activation <= 0.01 or not concepts.has(to_id):
+				continue
+			var transmission := source_activation * clampf(float(synapse.get("weight", 0.0)), 0.0, 1.0) \
+				* clampf(float(synapse.get("confidence", 0.0)), 0.0, 1.0) * 0.72
+			if transmission > float(next_activation.get(to_id, 0.0)):
+				next_activation[to_id] = transmission
+				var path: Array = paths.get(from_id, [str(concepts[from_id].get("name", from_id))]).duplicate()
+				path.append(str(synapse.get("relation", "relaciona")) + " → " + str(concepts[to_id].get("name", to_id)))
+				next_paths[to_id] = path
+		activation = next_activation
+		paths = next_paths
+
+	var scored: Array = []
+	for id in activation.keys():
+		if float(activation[id]) > 0.025:
+			scored.append([float(activation[id]), id])
+	scored.sort_custom(func(a, b): return float(a[0]) > float(b[0]))
 
 	var picked: Array = []
 	var picked_ids := {}
 	for i in mini(scored.size(), limit_concepts):
-		var c: Dictionary = scored[i][1]
-		c["activations"] = int(c.get("activations", 0)) + 1
-		picked.append({"name": c["name"], "category": c["category"], "confidence": c["confidence"]})
-		picked_ids[c["id"]] = true
+		var id := str(scored[i][1])
+		var concept: Dictionary = concepts[id]
+		concept["activations"] = int(concept.get("activations", 0)) + 1
+		picked.append({
+			"name": concept.get("name", id),
+			"category": concept.get("category", "conceito"),
+			"confidence": concept.get("confidence", 0.5),
+			"activation": snappedf(float(activation[id]), 0.001),
+			"path": paths.get(id, [])
+		})
+		picked_ids[id] = true
 
-	# sinapses ligadas aos conceitos escolhidos
-	var rels: Array = []
+	var relations: Array = []
 	for id in synapses.keys():
-		var s: Dictionary = synapses[id]
-		if picked_ids.has(s["from"]) or picked_ids.has(s["to"]):
-			rels.append({
-				"from": concepts.get(s["from"], {}).get("name", s["from"]),
-				"to": concepts.get(s["to"], {}).get("name", s["to"]),
-				"relation": s["relation"],
-				"confidence": snappedf(float(s["confidence"]), 0.01),
-				"origin": s["origin"]
+		var synapse: Dictionary = synapses[id]
+		var from_id := str(synapse.get("from", ""))
+		var to_id := str(synapse.get("to", ""))
+		if picked_ids.has(from_id) or picked_ids.has(to_id):
+			relations.append({
+				"from": concepts.get(from_id, {}).get("name", from_id),
+				"to": concepts.get(to_id, {}).get("name", to_id),
+				"relation": synapse.get("relation", ""),
+				"confidence": snappedf(float(synapse.get("confidence", 0.0)), 0.01),
+				"weight": snappedf(float(synapse.get("weight", 0.0)), 0.01),
+				"activation": snappedf(float(activation.get(from_id, 0.0)), 0.001),
+				"origin": synapse.get("origin", "inferido")
 			})
-	rels.sort_custom(func(a, b): return float(a["confidence"]) > float(b["confidence"]))
-	return {"concepts": picked, "relations": rels.slice(0, 12)}
-
+	relations.sort_custom(func(a, b):
+		return float(a["activation"]) * float(a["confidence"]) > float(b["activation"]) * float(b["confidence"]))
+	return {"concepts": picked, "relations": relations.slice(0, 12)}
+ 
 # ---------------- Persistência (atômica, sem duplicação) ----------------
 
 func save_data() -> void:
