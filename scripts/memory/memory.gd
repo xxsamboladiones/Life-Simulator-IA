@@ -33,6 +33,10 @@ func _process(delta: float) -> void:
 	if _save_timer >= _save_interval:
 		_save_timer = 0.0
 		save_data()
+	# preferências derivadas de eventos pontuais decaem para 0 (~1h meia-vida),
+	# evitando que um viés antigo (ex.: sleep=0.95) prenda a agente num loop
+	for k in preferences.keys():
+		preferences[k] = lerpf(float(preferences[k]), 0.0, minf(1.0, delta * 0.0002))
 
 # ---------- Eventos ----------
 
@@ -103,9 +107,18 @@ func reinforce(action_id: String, delta := 0.1) -> void:
 
 # ---------- Resumo para prompt ----------
 
+## Eventos de mecânica interna não vão para o prompt: mostram ao modelo
+## pedidos que foram BLOQUEADOS (ex.: "requested":"sleep"), o que ecoa
+## a própria intenção e alimenta loops de decisão.
+const HIDE_FROM_PROMPT := ["decision_adjusted", "loop_broken", "invalid_decision"]
+
 func summarize(recent_n: int = 12) -> Dictionary:
+	var visible: Array = []
+	for e in recent_events(recent_n):
+		if not HIDE_FROM_PROMPT.has(str(e.get("type", ""))):
+			visible.append(e)
 	return {
-		"recent_events": recent_events(recent_n),
+		"recent_events": visible,
 		"active_goals": active_goals(),
 		"knowledge_topics": knowledge_topics(),
 		"action_preferences": preferences.duplicate()

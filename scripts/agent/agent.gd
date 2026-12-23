@@ -488,6 +488,23 @@ func _action_streak(action_id: String) -> int:
 			break
 	return streak
 
+## Tópicos de pesquisa de fallback quando uma ação alternativa precisa
+## de tema e o LLM não forneceu um válido.
+const FALLBACK_TOPICS := [
+	"inteligência artificial", "redes neurais", "aprendizado de máquina",
+	"psicologia cognitiva", "filosofia da mente", "neurociência"
+]
+
+func _suggest_topic() -> String:
+	var known := memory.knowledge_topics()
+	var candidates: Array = []
+	for t in FALLBACK_TOPICS:
+		if not known.has(t):
+			candidates.append(t)
+	if candidates.is_empty():
+		return FALLBACK_TOPICS[randi() % FALLBACK_TOPICS.size()]
+	return str(candidates[randi() % candidates.size()])
+
 ## Escolhe ação alternativa para a necessidade mais urgente, evitando a banida.
 func _pick_diverse_action(banned: String) -> Dictionary:
 	var urgent := needs.most_urgent()
@@ -521,7 +538,10 @@ func _pick_diverse_action(banned: String) -> Dictionary:
 		else:
 			action = "research"
 			target = "computer"
-	return {"action": action, "target": target, "duration": 60.0}
+	var out := {"action": action, "target": target, "duration": 60.0}
+	if action == "research":
+		out["topic"] = _suggest_topic()
+	return out
 
 # ---------------- Decisão (cérebro) ----------------
 
@@ -619,14 +639,19 @@ func _apply_decision(data: Dictionary) -> void:
 	var duration := clampf(float(data.get("duration_seconds", 30.0)),
 		float(config.get("decision", {}).get("min_action_seconds", 15.0)),
 		float(config.get("decision", {}).get("max_action_seconds", 240.0)))
+	var forced_topic := ""
 	# saciedade: não volta a dormir sem estar cansada — evita loop de sono.
-	# alinhado à política do prompt (dormir < ~0.4; zona cinza até 0.65)
+	# alinhado à política do prompt (dormir < ~0.4; zona cinza até 0.65).
+	# O substituto é contextual (necessidade urgente), não sempre observe.
 	if action == "sleep" and needs.energy >= 0.65:
+		var alt := _pick_diverse_action("sleep")
 		memory.add_event("decision_adjusted", {
-			"requested": "sleep", "energy": needs.energy})
-		action = "observe"
-		target = "none"
-		duration = minf(duration, 30.0)
+			"requested": "sleep", "energy": needs.energy,
+			"substitute": str(alt["action"])})
+		action = str(alt["action"])
+		target = str(alt["target"])
+		duration = float(alt["duration"])
+		forced_topic = str(alt.get("topic", ""))
 	# anti-loop: mesma ação 3+ vezes seguidas força alternativa pela necessidade
 	var streak := _action_streak(action)
 	if streak >= 3:
@@ -636,16 +661,21 @@ func _apply_decision(data: Dictionary) -> void:
 		action = str(alt["action"])
 		target = str(alt["target"])
 		duration = float(alt["duration"])
+		forced_topic = str(alt.get("topic", ""))
 	# pesquisa sem tópico válido não pode executar (geraria fontes aleatórias)
 	if action == "research":
 		var topic_raw: Variant = data.get("topic")
-		var topic_str := str(topic_raw) if topic_raw is String else ""
+		var llm_topic := str(topic_raw) if topic_raw is String else ""
+		var topic_str := forced_topic if forced_topic != "" else llm_topic
 		if topic_str.strip_edges().length() < 3:
 			memory.add_event("decision_adjusted", {
 				"requested": "research", "reason": "empty_topic"})
 			action = "observe"
 			target = "none"
 			duration = minf(duration, 30.0)
+			forced_topic = ""
+		else:
+			forced_topic = topic_str
 	if thought != "":
 		thought_logged.emit(thought)
 		memory.add_event("thought", {"text": thought})
@@ -653,11 +683,13 @@ func _apply_decision(data: Dictionary) -> void:
 	if goal is String and goal != "":
 		memory.add_goal(goal)
 	var topic_v: Variant = data.get("topic")
+	var final_topic := forced_topic if forced_topic != "" \
+		else (str(topic_v) if topic_v is String else "")
 	current_action = {
 		"action": action,
 		"target": target,
 		"duration_seconds": duration,
-		"topic": str(topic_v) if topic_v is String else "",
+		"topic": final_topic,
 		"goal": goal if goal is String else "",
 		"reflex": bool(data.get("reflex", false)),
 		"decided_at": _world.clock_string()
