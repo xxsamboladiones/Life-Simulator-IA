@@ -53,9 +53,11 @@ func _connect_researcher(r: Node) -> void:
 
 func _build_ui() -> void:
 	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel.anchor_left = 1.0
 	panel.anchor_right = 1.0
+	panel.anchor_top = 0.0
+	panel.anchor_bottom = 1.0
 	panel.offset_left = -400.0
 	panel.offset_right = -10.0
 	panel.offset_top = 60.0
@@ -175,6 +177,9 @@ func _on_research_event(type: String, data: Dictionary) -> void:
 		"content_read":
 			_update_source_state(str(data.get("title", "")), "lida (%s chars)" % data.get("chars", 0))
 			_log("[%s] Conteúdo lido: %s (%s chars)" % [time_str, data.get("title", ""), data.get("chars", 0)])
+			var excerpt := str(data.get("content", ""))
+			if excerpt != "":
+				_log("  Trecho: " + excerpt.substr(0, 700).replace("\n", " "))
 		"knowledge_extracted":
 			_stage_label.text = STAGE_NAMES.get("extracting", "")
 			_log("[%s] Conhecimento extraído: %s conceitos, %s relações" % [
