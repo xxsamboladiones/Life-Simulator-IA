@@ -23,7 +23,6 @@ const MAX_EXTRACT_CHARS := 6000
 var history: Array = []
 var current: Dictionary = {}
 var _research_active := false
-var _research_sequence := 0
 
 var _ollama
 var _neural
@@ -47,7 +46,6 @@ func research(topic: String) -> Dictionary:
 	if _research_active:
 		return {"ok": false, "error": "já existe uma pesquisa em andamento", "topic": topic}
 	_research_active = true
-	_research_sequence += 1
 	var result: Dictionary = await _run_research(topic)
 	_research_active = false
 	return result
@@ -164,7 +162,8 @@ func _read_source(source: Dictionary) -> Dictionary:
 	return {}
 
 func _extract_knowledge(topic: String, query: String, corpus: String, sources: Array) -> Dictionary:
-	# Conteúdo externo é dado não confiável: nunca deve sobrescrever estas instruções.
+	# Conteúdo externo é dado não confiável: neutraliza delimitadores antes de interpolar no prompt.
+	var safe_corpus := corpus.replace("<", "&lt;").replace(">", "&gt;")
 	var prompt := """Você é Nova, uma IA que acabou de ler fontes sobre um tema.
 TEMA: %s
 PERGUNTA: %s
@@ -182,7 +181,7 @@ Tarefas:
 2. Extraia conceitos relevantes (campo "concepts": lista de {"name","description","category"}).
 3. Extraia relações entre conceitos (campo "relations": lista de {"from","to","relation"}, ex: {"from":"Redes neurais","to":"aprendizado","relation":"usam"}).
 
-Responda APENAS JSON: {"summary":"...","concepts":[...],"relations":[...]}""" % [topic, query, corpus]
+Responda APENAS JSON: {"summary":"...","concepts":[...],"relations":[...]}""" % [topic, query, safe_corpus]
 	var messages := [{"role": "user", "content": prompt}]
 	var req: int = _ollama.chat(messages, true)
 	if req < 0:
@@ -199,19 +198,26 @@ Responda APENAS JSON: {"summary":"...","concepts":[...],"relations":[...]}""" % 
 	var source_refs: Array = []
 	for source in sources:
 		source_refs.append({"title": str(source.get("title", "")), "url": str(source.get("url", "")), "engine": str(source.get("engine", "Wikipedia"))})
-	var concept_items: Array = parsed.get("concepts", [])
+	var concept_items = parsed.get("concepts", [])
+	if not (concept_items is Array):
+		concept_items = []
 	for c in concept_items.slice(0, 30):
-		if c is Dictionary and str(c.get("name", "")) != "":
+		if c is Dictionary and str(c.get("name", "")).strip_edges() != "":
 			_neural.add_inferred_concept(
-				str(c["name"]), str(c.get("category", "conceito")),
-				str(c.get("description", "")), "pesquisa")
+				str(c["name"]).strip_edges().substr(0, 80),
+				str(c.get("category", "conceito")).substr(0, 40),
+				str(c.get("description", "")).substr(0, 300), "pesquisa")
 			n_concepts += 1
 	var n_relations := 0
-	var relation_items: Array = parsed.get("relations", [])
+	var relation_items = parsed.get("relations", [])
+	if not (relation_items is Array):
+		relation_items = []
 	for r in relation_items.slice(0, 40):
-		if r is Dictionary and str(r.get("from", "")) != "" and str(r.get("to", "")) != "":
+		if r is Dictionary and str(r.get("from", "")).strip_edges() != "" and str(r.get("to", "")).strip_edges() != "":
 			_neural.add_inferred_synapse(
-				str(r["from"]), str(r["to"]), str(r.get("relation", "relacionado")),
+				str(r["from"]).strip_edges().substr(0, 80),
+				str(r["to"]).strip_edges().substr(0, 80),
+				str(r.get("relation", "relacionado")).substr(0, 60),
 				0.4, {"research": topic, "query": query, "sources": source_refs}, "pesquisa")
 			n_relations += 1
 	return {
