@@ -222,6 +222,9 @@ func _restore_simulation_state() -> void:
 		if interrupted_object != null and interrupted_object.has_method("finish_interaction"):
 			interrupted_object.finish_interaction(self)
 		target_node = null
+	# consistência: estado de ação sem ação válida volta para IDLE
+	if current_action.is_empty() and state != State.IDLE and state != State.GOTO:
+		state = State.IDLE
 
 func _update_brain_state() -> void:
 	if _chat_req > 0:
@@ -567,11 +570,12 @@ func _apply_decision(data: Dictionary) -> void:
 	var goal: Variant = data.get("goal")
 	if goal is String and goal != "":
 		memory.add_goal(goal)
+	var topic_v: Variant = data.get("topic")
 	current_action = {
 		"action": action,
 		"target": target,
 		"duration_seconds": duration,
-		"topic": str(data.get("topic", "")),
+		"topic": str(topic_v) if topic_v is String else "",
 		"goal": goal if goal is String else "",
 		"reflex": bool(data.get("reflex", false)),
 		"decided_at": _world.clock_string()
