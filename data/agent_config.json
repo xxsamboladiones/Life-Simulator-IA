@@ -19,7 +19,7 @@
   "needs": {
     "energy_decay": 0.0012,
     "boredom_rise": 0.0008,
-    "curiosity_decay": 0.0004,
+    "curiosity_rise": 0.0006,
     "conditioning_decay": 0.00015,
     "wellbeing_drift": 0.0002
   },

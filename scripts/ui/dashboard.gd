@@ -326,7 +326,7 @@ func _refresh_memory_panel() -> void:
 		var seeds: Array = []
 		for need in snap.keys():
 			var v := float(snap[need])
-			var badness := v if need == "boredom" else (1.0 - v)
+			var badness := v if need in ["boredom", "curiosity"] else (1.0 - v)
 			if badness > 0.45:
 				seeds.append("%s(%.2f)" % [need, badness])
 		if agent._last_action_id != "":

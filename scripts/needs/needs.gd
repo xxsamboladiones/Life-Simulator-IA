@@ -11,7 +11,7 @@ var wellbeing: float = 0.7     # bem-estar — deriva da média das outras
 var decay_rates: Dictionary = {
 	"energy": 0.0012,
 	"boredom_rise": 0.0008,
-	"curiosity_decay": 0.0004,
+	"curiosity_rise": 0.0006,
 	"conditioning_decay": 0.00015,
 	"wellbeing_drift": 0.0002,
 }
@@ -32,7 +32,8 @@ func _load_config() -> void:
 func _process(delta: float) -> void:
 	energy = clampf(energy - decay_rates.get("energy", 0.0012) * delta, 0.0, 1.0)
 	boredom = clampf(boredom + decay_rates.get("boredom_rise", 0.0008) * delta, 0.0, 1.0)
-	curiosity = clampf(curiosity - decay_rates.get("curiosity_decay", 0.0004) * delta, 0.0, 1.0)
+	# curiosidade é um impulso que se regenera devagar; pesquisar a consome
+	curiosity = clampf(curiosity + decay_rates.get("curiosity_rise", 0.0006) * delta, 0.0, 1.0)
 	conditioning = clampf(conditioning - decay_rates.get("conditioning_decay", 0.00015) * delta, 0.0, 1.0)
 	var avg := (energy + (1.0 - boredom) + curiosity + conditioning) / 4.0
 	wellbeing = clampf(lerpf(wellbeing, avg, decay_rates.get("wellbeing_drift", 0.0002) * delta * 60.0), 0.0, 1.0)
@@ -57,7 +58,8 @@ func most_urgent() -> String:
 	var scores := {
 		"energy": 1.0 - energy,
 		"boredom": boredom,
-		"curiosity": 1.0 - curiosity,
+		# curiosidade é impulso (alta = quer pesquisar), não déficit
+		"curiosity": curiosity,
 		"conditioning": 1.0 - conditioning,
 	}
 	var worst := "energy"

@@ -658,7 +658,9 @@ func recall_for_agent(needs_snap: Dictionary, last_action_id: String, goals: Arr
 	var terms: Array = []
 	for need in needs_snap.keys():
 		var value := float(needs_snap[need])
-		var badness := value if need == "boredom" else (1.0 - value)
+		# boredom e curiosity são impulsos (alto = relevante);
+		# as demais são déficits (baixo = relevante)
+		var badness := value if need in ["boredom", "curiosity"] else (1.0 - value)
 		if badness > 0.45:
 			terms.append([str(NEEDS.get(need, need)), 3])
 	var last_label := ""

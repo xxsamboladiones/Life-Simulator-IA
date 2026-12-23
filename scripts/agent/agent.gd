@@ -275,7 +275,10 @@ func _check_urgent_needs(delta: float) -> void:
 		return
 	var threshold := float(config.get("decision", {}).get("urgent_need_threshold", 0.25))
 	for k in snap.keys():
-		var badness: float = float(snap[k]) if k == "boredom" else (1.0 - float(snap[k]))
+		# boredom e curiosity são impulsos (valor alto = precisa agir);
+		# as demais são déficits (valor baixo = precisa agir)
+		var badness: float = float(snap[k]) if k in ["boredom", "curiosity"] \
+			else (1.0 - float(snap[k]))
 		if badness >= (1.0 - threshold):
 			if not decision_in_progress and state != State.SLEEPING:
 				decide()
