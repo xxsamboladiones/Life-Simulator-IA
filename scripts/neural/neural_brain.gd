@@ -326,6 +326,22 @@ func save_data() -> void:
 	var abs_tmp := ProjectSettings.globalize_path(tmp)
 	var abs_dest := ProjectSettings.globalize_path(save_path)
 	var abs_bak := abs_dest + ".bak"
+	# Resolve a backup left behind by an interrupted previous save.
+	if FileAccess.file_exists(abs_bak):
+		var main_valid := false
+		if FileAccess.file_exists(save_path):
+			var existing := FileAccess.open(save_path, FileAccess.READ)
+			if existing != null:
+				var existing_data = JSON.parse_string(existing.get_as_text())
+				main_valid = existing_data is Dictionary
+				existing.close()
+		if main_valid:
+			DirAccess.remove_absolute(abs_bak)
+		elif not FileAccess.file_exists(save_path):
+			DirAccess.rename_absolute(abs_bak, abs_dest)
+		else:
+			DirAccess.remove_absolute(abs_dest)
+			DirAccess.rename_absolute(abs_bak, abs_dest)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(save_path.get_base_dir()))
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
