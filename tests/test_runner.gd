@@ -97,6 +97,26 @@ func _test_neural_brain() -> void:
 	nb2.learn_experience("sleep", "bed", 60.0, before, after, null)
 	_check(nb2.synapses.size() == nb.synapses.size(), "sem duplicação após reload+learn")
 
+	# 10b) inferências reforçadas persistem mesmo quando a sinapse já existe.
+	nb2.add_inferred_synapse("Origem teste", "Destino teste", "conecta", 0.8, {"source": "test"}, "pesquisa")
+	nb2.add_inferred_synapse("Origem teste", "Destino teste", "conecta", 0.8, {"source": "test-2"}, "pesquisa")
+	var nb3 = NeuralBrain.new()
+	nb3.save_path = path
+	nb3.load_data()
+	var inferred: Dictionary = nb3.synapses.get("origem_teste>destino_teste>conecta", {})
+	_check(inferred.get("evidence", []).size() >= 2, "evidências inferidas persistem após reforço")
+	_check(nb3.concepts.has("origem_teste") and nb3.concepts.has("destino_teste"), "conceitos inferidos persistem")
+
+	# 11) spreading activation segue sinapses direcionais em mais de um salto.
+	nb3.add_inferred_synapse("Semente teste", "Nó intermediário", "ativa", 0.95, {}, "pesquisa")
+	nb3.add_inferred_synapse("Nó intermediário", "Destino propagado", "alcança", 0.95, {}, "pesquisa")
+	var spread := nb3.recall_for_agent(_needs_dict(), "", ["Semente teste"])
+	var reached := false
+	for concept in spread.get("concepts", []):
+		if str(concept.get("name", "")) == "Destino propagado" and concept.get("path", []).size() >= 3:
+			reached = true
+	_check(reached, "ativação neural alcança destino por caminho de 2 sinapses")
+
 	# 11) recall de conceitos relevantes antes de uma decisão
 	var rec := nb2.recall_for_agent(_needs_dict(0.2, 0.7, 0.5, 0.5, 0.5), "sleep", [])
 	var found_energy := false
@@ -108,6 +128,7 @@ func _test_neural_brain() -> void:
 
 	nb.queue_free()
 	nb2.queue_free()
+	nb3.queue_free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path + ".tmp"))
 
