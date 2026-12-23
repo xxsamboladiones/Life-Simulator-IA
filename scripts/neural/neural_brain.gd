@@ -31,14 +31,148 @@ const HISTORY_CAP := 50
 const CONFIDENCE_MAX := 0.95
 const CONFIDENCE_MIN := 0.05
 
+# ---- Limites e manutenção (portado de neural-brain-starter) ----
+const MAX_CONCEPTS := 250
+const MAX_SYNAPSES := 1200
+const MAINTENANCE_INTERVAL := 120.0
+const DECAY_GRACE := 3600.0     # sinapse sem uso por 1h começa a decair
+const WEIGHT_DECAY := 0.002     # decaimento por ciclo de manutenção
+const WEIGHT_FLOOR := 0.05
+const PRUNE_WEIGHT := 0.08      # peso <= isto + sem reforço + origem != experiencia => poda
+const SIMILARITY_MERGE := 0.80  # Dice bigram >= isto funde conceitos
+
 var concepts := {}    # id -> concept
 var synapses := {}    # id -> synapse
 var save_path := SAVE_PATH
+var last_self_test := {}
 
 var _action_labels := {}
+var _maint_timer := 0.0
 
 func _ready() -> void:
 	load_data()
+
+func _process(delta: float) -> void:
+	_maint_timer += delta
+	if _maint_timer >= MAINTENANCE_INTERVAL:
+		_maint_timer = 0.0
+		maintenance()
+
+# ---------------- Higiene de rótulos (portado do starter) ----------------
+
+const STOP_CONCEPTS := [
+	"coisa", "coisas", "assunto", "algo", "isso", "isto", "aquilo",
+	"muito", "mais", "menos"
+]
+
+const NON_CONCEPT_TOKENS := [
+	"e", "ou", "que", "quem", "qual", "quais", "como", "quando", "onde",
+	"porque", "ser", "sao", "foi", "foram", "tem", "possui", "possuem",
+	"produz", "produzem", "fica", "ficam", "esta", "estao", "estava",
+	"estavam", "faz", "fazem", "mantem", "representa", "constitui",
+	"pertence", "inclui", "contem", "se", "um", "uma", "uns", "umas"
+]
+
+const INVARIANT_TOKENS := [
+	"mais", "menos", "depois", "atras", "apos", "lapis", "onibus",
+	"virus", "atlas", "status", "bonus", "ingles", "portugues",
+	"frances", "japones", "holandes", "pais", "mes", "tres"
+]
+
+## Texto limpo: minúsculas, sem acento, não-alfanumérico vira espaço.
+func _clean_text(s: String) -> String:
+	var lower := s.to_lower().strip_edges()
+	var out := ""
+	for i in lower.length():
+		var ch := lower[i]
+		if _ACCENT_MAP.has(ch):
+			out += _ACCENT_MAP[ch]
+		else:
+			var u := ch.unicode_at(0)
+			if (u >= 97 and u <= 122) or (u >= 48 and u <= 57):
+				out += ch
+			else:
+				out += " "
+	return out
+
+## Rótulo canônico: tokens normalizados, sem artigos iniciais,
+## com plural português comum revertido (redes->rede, ações->ação...).
+func _canon_label(text: String) -> String:
+	var raw := _clean_text(text)
+	if raw.strip_edges() == "":
+		return ""
+	var tokens := raw.split(" ", false)
+	while tokens.size() > 0 and ["o", "a", "os", "as", "um", "uma", "uns", "umas"].has(tokens[0]):
+		tokens.remove_at(0)
+	var out_tokens := PackedStringArray()
+	for token in tokens:
+		if token.length() < 4 or INVARIANT_TOKENS.has(token):
+			out_tokens.append(token)
+			continue
+		if token.ends_with("oes") or token.ends_with("aes"):
+			out_tokens.append(token.substr(0, token.length() - 3) + "ao")
+		elif token.ends_with("ais"):
+			out_tokens.append(token.substr(0, token.length() - 3) + "al")
+		elif token.ends_with("eis"):
+			out_tokens.append(token.substr(0, token.length() - 3) + "el")
+		elif token.ends_with("ois"):
+			out_tokens.append(token.substr(0, token.length() - 3) + "ol")
+		elif token.ends_with("ns"):
+			out_tokens.append(token.substr(0, token.length() - 2) + "m")
+		elif token.ends_with("es") and token.length() > 4:
+			out_tokens.append(token.substr(0, token.length() - 2))
+		elif token.ends_with("s") and token.length() > 3:
+			out_tokens.append(token.substr(0, token.length() - 1))
+		else:
+			out_tokens.append(token)
+	return " ".join(out_tokens)
+
+## Rejeita lixo de extração antes que vire estrutura persistente:
+## frases longas, verbos/copulas, tokens não-conceito, stop words.
+func is_plausible_concept_label(label: String) -> bool:
+	var clean := label.strip_edges()
+	if clean.length() < 2 or clean.length() > 64:
+		return false
+	var canon := _canon_label(clean)
+	if canon == "" or STOP_CONCEPTS.has(canon):
+		return false
+	var tokens := canon.split(" ", false)
+	if tokens.size() == 0 or tokens.size() > 5:
+		return false
+	for token in tokens:
+		if NON_CONCEPT_TOKENS.has(token):
+			return false
+	# precisa de ao menos uma letra (rejeita "123")
+	var has_letter := false
+	for i in canon.length():
+		var u := canon.unicode_at(i)
+		if u >= 97 and u <= 122:
+			has_letter = true
+			break
+	return has_letter
+
+## Similaridade de Dice sobre bigramas do rótulo canônico (0..1).
+func _dice_similarity(a: String, b: String) -> float:
+	var na := _canon_label(a)
+	var nb := _canon_label(b)
+	if na == "" or nb == "":
+		return 0.0
+	if na == nb:
+		return 1.0
+	var ba := _bigrams(na)
+	var bb := _bigrams(nb)
+	var inter := 0
+	for g in ba.keys():
+		if bb.has(g):
+			inter += 1
+	return float(2 * inter) / float(ba.size() + bb.size())
+
+func _bigrams(s: String) -> Dictionary:
+	var padded := " " + s + " "
+	var set := {}
+	for i in padded.length() - 1:
+		set[padded.substr(i, 2)] = true
+	return set
 
 # ---------------- Conceitos ----------------
 
@@ -91,25 +225,41 @@ func _levenshtein(a: String, b: String) -> int:
 		curr = tmp
 	return prev[m]
 
-## Encontra conceito existente "quase igual" (ex: "Generativa" vs "Gênestiva").
-## Conservador: mesma inicial + distância pequena — não funde conceitos distintos.
+## Encontra conceito existente "quase igual". Combina duas evidências:
+## similaridade de Dice no rótulo canônico (plural/artigo/typo) >= 0.80,
+## ou distância de Levenshtein pequena com mesma inicial (typo puro).
 func _find_similar_concept(name: String) -> String:
 	var nid := _norm(name)
-	if nid.length() < 4:
+	var ncanon := _canon_label(name)
+	if nid.length() < 4 or ncanon == "":
 		return ""
 	var best_id := ""
+	var best_sim := 0.0
 	var best_d := 99
 	var max_d := 1 if nid.length() <= 10 else 2
 	for id in concepts.keys():
-		var cid := _norm(str(concepts[id].get("name", id)))
-		if cid.is_empty() or cid[0] != nid[0]:
+		var cname := str(concepts[id].get("name", id))
+		var cid := _norm(cname)
+		if cid.is_empty():
 			continue
-		var d := _levenshtein(nid, cid)
-		if d < best_d:
-			best_d = d
+		var sim := _dice_similarity(name, cname)
+		if cid[0] == nid[0]:
+			var d := _levenshtein(nid, cid)
+			if d < best_d:
+				best_d = d
+		if sim > best_sim:
+			best_sim = sim
 			best_id = id
-	if best_d <= max_d:
+	if best_sim >= SIMILARITY_MERGE:
 		return best_id
+	# fallback: typo puro (mesma inicial + Levenshtein pequena)
+	if best_d <= max_d:
+		for id in concepts.keys():
+			var cid := _norm(str(concepts[id].get("name", id)))
+			if cid.is_empty() or cid[0] != nid[0]:
+				continue
+			if _levenshtein(nid, cid) <= max_d:
+				return id
 	return ""
 
 func _origin_rank(origin: String) -> int:
@@ -119,9 +269,14 @@ func _origin_rank(origin: String) -> int:
 		_: return 1
 
 func ensure_concept(name: String, category := "conceito", origin := "experiencia", desc := "") -> Dictionary:
+	# higiene: rótulos implausíveis (verbos, frases, stop words) não viram
+	# conceito — mas só para origens extraídas; o vocabulário de experiência
+	# (ações/necessidades) é controlado e sempre plausível por construção
+	if origin != "experiencia" and not is_plausible_concept_label(name):
+		return {}
 	var id := _slug(name)
 	var now := Time.get_unix_time_from_system()
-	# fuzzy match: reutiliza conceito quase igual em vez de duplicar
+	# fusão: reutiliza conceito quase igual em vez de duplicar
 	if not concepts.has(id):
 		var sim := _find_similar_concept(name)
 		if sim != "":
@@ -134,6 +289,10 @@ func ensure_concept(name: String, category := "conceito", origin := "experiencia
 		if desc != "" and str(c.get("description", "")) == "":
 			c["description"] = desc
 		return c
+	# teto de conceitos: origem "experiencia" sempre passa (são poucas e vitais);
+	# pesquisa/inferido é rejeitado quando a rede está cheia
+	if concepts.size() >= MAX_CONCEPTS and origin != "experiencia":
+		return {}
 	var c := {
 		"id": id, "name": name, "description": desc, "category": category,
 		"activations": 0, "experiences": 0, "confidence": 0.5,
@@ -175,6 +334,8 @@ func learn_experience(action_id: String, target: String, duration: float,
 	var touched_synapses: Array = []
 
 	var act := ensure_concept(_action_label(action_id), "acao", "experiencia")
+	if act.is_empty():
+		return {"concepts": [], "synapses": []}
 	act["experiences"] = int(act.get("experiences", 0)) + 1
 	touched_concepts.append(act["id"])
 
@@ -185,6 +346,8 @@ func learn_experience(action_id: String, target: String, duration: float,
 		if absf(d) < DELTA_MIN:
 			continue
 		var nc := ensure_concept(NEEDS[need], "necessidade", "experiencia")
+		if nc.is_empty():
+			continue
 		touched_concepts.append(nc["id"])
 		var rel: String = REL[need]["up" if d > 0.0 else "down"]
 		var sig := clampf(absf(d) / 0.2, 0.2, 1.0)
@@ -221,6 +384,7 @@ func _upsert_synapse(from_id: String, to_id: String, relation: String,
 		if _origin_rank(origin) > _origin_rank(str(s.get("origin", "inferido"))):
 			s["origin"] = origin
 		return s
+	_evict_if_full_synapse()
 	var s := {
 		"id": id, "from": from_id, "to": to_id, "relation": relation,
 		"weight": 0.3 + 0.3 * sig, "confidence": 0.3 + 0.25 * sig,
@@ -230,6 +394,203 @@ func _upsert_synapse(from_id: String, to_id: String, relation: String,
 	}
 	synapses[id] = s
 	return s
+
+## Quando a rede atinge o teto de sinapses, remove a aresta mais fraca
+## que NÃO seja de origem "experiencia" (fatos comportamentais são sagrados).
+func _evict_if_full_synapse() -> void:
+	if synapses.size() < MAX_SYNAPSES:
+		return
+	var victim := ""
+	var victim_weight := INF
+	for id in synapses.keys():
+		var s: Dictionary = synapses[id]
+		if str(s.get("origin", "inferido")) == "experiencia":
+			continue
+		var w := float(s.get("weight", 0.0))
+		if w < victim_weight:
+			victim_weight = w
+			victim = id
+	if victim != "":
+		synapses.erase(victim)
+
+# ---------------- Manutenção: decaimento, poda e teto ----------------
+
+## Ciclo periódico (portado do plasticity/dynamic-growth do starter):
+## 1) sinapses sem uso há DECAY_GRACE perdem peso aos poucos;
+## 2) arestas fracas, nunca reforçadas e não-experiencia são podadas;
+## 3) conceitos isolados sem experiência saem;
+## 4) teto de conceitos remove os de menor valor não-experiencia.
+func maintenance() -> void:
+	var now := Time.get_unix_time_from_system()
+	var dirty := false
+	for id in synapses.keys():
+		var s: Dictionary = synapses[id]
+		if now - float(s.get("last_seen", now)) < DECAY_GRACE:
+			continue
+		var w := float(s.get("weight", 0.0))
+		var nw := maxf(WEIGHT_FLOOR, w * (1.0 - WEIGHT_DECAY))
+		if nw < w:
+			s["weight"] = nw
+			s["history"].append({"ts": now, "op": "decay"})
+			if s["history"].size() > HISTORY_CAP:
+				s["history"] = s["history"].slice(s["history"].size() - HISTORY_CAP)
+			dirty = true
+	# poda: fraca + nunca reforçada + origem não-experiencia + velha
+	for id in synapses.keys():
+		var s: Dictionary = synapses[id]
+		if str(s.get("origin", "inferido")) == "experiencia":
+			continue
+		if float(s.get("weight", 0.0)) <= PRUNE_WEIGHT \
+				and int(s.get("reinforcements", 0)) == 0 \
+				and now - float(s.get("created", now)) > DECAY_GRACE * 2.0:
+			synapses.erase(id)
+			dirty = true
+	# conceitos isolados sem experiência própria saem
+	var connected := {}
+	for s in synapses.values():
+		connected[str(s.get("from", ""))] = true
+		connected[str(s.get("to", ""))] = true
+	for id in concepts.keys():
+		var c: Dictionary = concepts[id]
+		if not connected.has(id) and int(c.get("experiences", 0)) == 0 \
+				and str(c.get("origin", "")) != "experiencia":
+			concepts.erase(id)
+			dirty = true
+	# teto de conceitos: remove não-experiencia de menor valor
+	if concepts.size() > MAX_CONCEPTS:
+		var candidates := []
+		for id in concepts.keys():
+			var c: Dictionary = concepts[id]
+			if str(c.get("origin", "")) == "experiencia":
+				continue
+			var value := float(c.get("confidence", 0.5)) * (1.0 + float(c.get("experiences", 0)))
+			candidates.append([value, id])
+		candidates.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		var to_remove := concepts.size() - MAX_CONCEPTS
+		for i in mini(to_remove, candidates.size()):
+			var cid := str(candidates[i][1])
+			for sid in synapses.keys():
+				var s: Dictionary = synapses[sid]
+				if str(s.get("from", "")) == cid or str(s.get("to", "")) == cid:
+					synapses.erase(sid)
+			concepts.erase(cid)
+			dirty = true
+	if dirty:
+		save_data()
+		neural_changed.emit()
+	# auto-teste de recall: ~20% das manutenções (a cada ~10 min em média)
+	if randf() < 0.2:
+		self_test_recall(10)
+
+# ---------------- Auditoria e auto-teste (portado do starter) ----------------
+
+## Propagação pura de ativação a partir de uma semente, sem tocar contadores.
+## Retorna {conceito_id: ativação} após até 3 saltos.
+func _activation_reaches(from_id: String, to_id: String, exclude_syn_id: String) -> float:
+	var act := {from_id: 1.0}
+	for hop in range(3):
+		var next := act.duplicate()
+		for sid in synapses.keys():
+			if sid == exclude_syn_id:
+				continue
+			var s: Dictionary = synapses[sid]
+			var f := str(s.get("from", ""))
+			var t := str(s.get("to", ""))
+			var src := float(act.get(f, 0.0))
+			if src <= 0.01 or not concepts.has(t):
+				continue
+			var tr := src * clampf(float(s.get("weight", 0.0)), 0.0, 1.0) \
+				* clampf(float(s.get("confidence", 0.0)), 0.0, 1.0) * 0.72
+			if tr > float(next.get(t, 0.0)):
+				next[t] = tr
+		act = next
+	return float(act.get(to_id, 0.0))
+
+## Auto-teste auto-supervisionado: para cada sinapse amostrada, verifica se o
+## alvo ainda é alcançável por CAMINHOS ALTERNATIVOS (aresta direta excluída).
+## Mede redundância real da rede, não apenas existência da conexão.
+func self_test_recall(sample := 10) -> Dictionary:
+	var ids := synapses.keys()
+	var tested := 0
+	var passed := 0
+	if ids.size() > 0:
+		var step := maxi(1, int(ceil(float(ids.size()) / float(sample))))
+		var i := 0
+		while i < ids.size() and tested < sample:
+			var s: Dictionary = synapses[ids[i]]
+			i += step
+			var f := str(s.get("from", ""))
+			var t := str(s.get("to", ""))
+			if not concepts.has(f) or not concepts.has(t):
+				continue
+			tested += 1
+			if _activation_reaches(f, t, str(s.get("id", ""))) > 0.03:
+				passed += 1
+	last_self_test = {
+		"ts": Time.get_unix_time_from_system(),
+		"tested": tested, "passed": passed,
+		"accuracy": float(passed) / float(maxi(1, tested))
+	}
+	return last_self_test
+
+## Auditoria estrutural da rede (portado do research-council do starter).
+func audit_network() -> Dictionary:
+	var degree := {}
+	var adj := {}
+	for id in concepts.keys():
+		degree[id] = 0
+		adj[id] = []
+	var dangling := 0
+	var weak := 0
+	var weight_sum := 0.0
+	var valid_edges := 0
+	for sid in synapses.keys():
+		var s: Dictionary = synapses[sid]
+		var f := str(s.get("from", ""))
+		var t := str(s.get("to", ""))
+		if not concepts.has(f) or not concepts.has(t):
+			dangling += 1
+			continue
+		valid_edges += 1
+		weight_sum += absf(float(s.get("weight", 0.0)))
+		degree[f] = int(degree.get(f, 0)) + 1
+		degree[t] = int(degree.get(t, 0)) + 1
+		if not adj[f].has(t):
+			adj[f].append(t)
+		if not adj[t].has(f):
+			adj[t].append(f)
+		if absf(float(s.get("weight", 0.0))) <= 0.08:
+			weak += 1
+	var isolated := 0
+	for id in degree.keys():
+		if int(degree[id]) == 0:
+			isolated += 1
+	# componentes conexos (grafos não-direcionados)
+	var visited := {}
+	var components := 0
+	for id in concepts.keys():
+		if visited.has(id):
+			continue
+		components += 1
+		var queue := [id]
+		visited[id] = true
+		while queue.size() > 0:
+			var cur: String = queue.pop_back()
+			for nb in adj.get(cur, []):
+				if not visited.has(nb):
+					visited[nb] = true
+					queue.append(nb)
+	var origins := {"experiencia": 0, "pesquisa": 0, "inferido": 0}
+	for sid in synapses.keys():
+		var o := str(synapses[sid].get("origin", "inferido"))
+		origins[o] = int(origins.get(o, 0)) + 1
+	return {
+		"concepts": concepts.size(), "synapses": synapses.size(),
+		"isolated": isolated, "weak": weak, "dangling": dangling,
+		"components": components,
+		"avg_weight": weight_sum / float(maxi(1, valid_edges)),
+		"origins": origins
+	}
 
 ## Evidência contrária no mesmo par (ação -> necessidade) reduz confiança
 ## das outras relações daquele par sem apagá-las.
@@ -256,6 +617,9 @@ func add_inferred_synapse(from_name: String, to_name: String, relation: String,
 		confidence := 0.4, evidence := {}, origin := "inferido") -> Dictionary:
 	var from_c := ensure_concept(from_name, "conceito", origin)
 	var to_c := ensure_concept(to_name, "conceito", origin)
+	if from_c.is_empty() or to_c.is_empty():
+		return {}
+	_evict_if_full_synapse()
 	var id := "%s>%s>%s" % [from_c["id"], to_c["id"], relation]
 	var now := Time.get_unix_time_from_system()
 	evidence["ts"] = now

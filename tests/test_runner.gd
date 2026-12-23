@@ -126,6 +126,59 @@ func _test_neural_brain() -> void:
 	_check(found_energy, "recall retorna 'Energia' quando energia baixa")
 	_check(rec.get("relations", []).size() > 0, "recall retorna relações relevantes")
 
+	# 12) higiene de rótulos: plausibilidade e fusão de conceitos
+	_check(nb3.is_plausible_concept_label("Inteligência Artificial"), "rótulo plausível aceito")
+	_check(not nb3.is_plausible_concept_label("é um ser"), "stop words rejeitadas")
+	_check(not nb3.is_plausible_concept_label("Possui"), "verbo/copula rejeitado")
+	var junk := nb3.add_inferred_concept("é um ser", "conceito", "", "inferido")
+	_check(junk.is_empty(), "conceito implausível não criado")
+
+	# plural/artigo: "rede neural" funde com "Redes Neurais"
+	nb3.add_inferred_concept("Redes Neurais", "conceito", "", "pesquisa")
+	var cn0: int = nb3.concepts.size()
+	nb3.add_inferred_synapse("rede neural", "Algum Alvo X", "relaciona", 0.5, {}, "pesquisa")
+	_check(nb3.concepts.size() == cn0 + 1, "plural fundido, só alvo novo criado",
+		"%d -> %d" % [cn0, nb3.concepts.size()])
+	_check(nb3.synapses.has("redes_neurais>algum_alvo_x>relaciona"),
+		"sinapse usa id do conceito fundido")
+
+	# typo: "Genestiva" funde com "Generativa"
+	var cn1: int = nb3.concepts.size()
+	nb3.add_inferred_concept("Teste Generativa Alpha", "conceito", "", "pesquisa")
+	nb3.add_inferred_concept("Teste Genestiva Alpha", "conceito", "", "pesquisa")
+	_check(nb3.concepts.size() == cn1 + 1, "typo fundido por similaridade",
+		"%d -> %d" % [cn1, nb3.concepts.size()])
+
+	# 13) auditoria e auto-teste de recall
+	var audit: Dictionary = nb3.audit_network()
+	_check(int(audit.get("concepts", 0)) == nb3.concepts.size(), "auditoria conta conceitos")
+	_check(int(audit.get("components", 0)) >= 1, "auditoria conta componentes")
+	var tst: Dictionary = nb3.self_test_recall(5)
+	_check(tst.has("tested") and tst.has("accuracy"), "auto-teste retorna métricas")
+
+	# 14) manutenção: decaimento, poda e conceitos isolados
+	var old := Time.get_unix_time_from_system() - 8000.0
+	nb3.synapses["fraca>alvo>x>inferred"] = {
+		"id": "fraca>alvo>x>inferred", "from": "fraca", "to": "alvo", "relation": "x",
+		"weight": 0.05, "confidence": 0.3, "reinforcements": 0,
+		"evidence": [{}], "history": [], "origin": "inferido",
+		"created": old, "updated": old, "last_seen": old}
+	nb3.synapses["velha>alvo>x>inferred"] = {
+		"id": "velha>alvo>x>inferred", "from": "velha", "to": "alvo", "relation": "x",
+		"weight": 0.5, "confidence": 0.6, "reinforcements": 4,
+		"evidence": [{}], "history": [], "origin": "inferido",
+		"created": old, "updated": old, "last_seen": old}
+	nb3.concepts["isolado_x"] = {
+		"id": "isolado_x", "name": "Isolado X", "category": "conceito",
+		"activations": 0, "experiences": 0, "confidence": 0.5,
+		"created": old, "updated": old, "last_seen": old, "origin": "inferido"}
+	nb3.maintenance()
+	_check(not nb3.synapses.has("fraca>alvo>x>inferred"), "sinapse fraca antiga podada")
+	_check(nb3.synapses.has("velha>alvo>x>inferred"), "sinapse reforçada preservada")
+	_check(float(nb3.synapses["velha>alvo>x>inferred"]["weight"]) < 0.5,
+		"peso de sinapse velha decaiu")
+	_check(not nb3.concepts.has("isolado_x"), "conceito isolado removido")
+
 	nb.queue_free()
 	nb2.queue_free()
 	nb3.queue_free()

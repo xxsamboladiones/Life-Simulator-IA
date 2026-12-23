@@ -299,6 +299,27 @@ func _refresh_memory_panel() -> void:
 		", ".join(mem.active_goals()) if mem.active_goals().size() > 0 else "nenhum"),
 		11, Color(0.9, 0.8, 0.5))
 
+	# ================= SAÚDE DA REDE + AUTO-TESTE =================
+	if neural != null:
+		_mem_section("SAÚDE DA REDE", Color(0.55, 0.9, 0.7))
+		var audit: Dictionary = neural.audit_network()
+		var origins: Dictionary = audit.get("origins", {})
+		_mem_line("conceitos: %d | sinapses: %d | componentes: %d | isolados: %d | fracas: %d | peso médio: %.2f" % [
+			int(audit.get("concepts", 0)), int(audit.get("synapses", 0)),
+			int(audit.get("components", 0)), int(audit.get("isolated", 0)),
+			int(audit.get("weak", 0)), float(audit.get("avg_weight", 0.0))], 10)
+		_mem_line("sinapses por origem: experiência=%d pesquisa=%d inferido=%d" % [
+			int(origins.get("experiencia", 0)), int(origins.get("pesquisa", 0)),
+			int(origins.get("inferido", 0))], 10, Color(0.6, 0.7, 0.85))
+		var tst: Dictionary = neural.last_self_test
+		if tst.is_empty():
+			_mem_line("auto-teste de recall: ainda não executado", 10, Color(0.6, 0.6, 0.6))
+		else:
+			_mem_line("auto-teste de recall: %d/%d caminhos alternativos (%.0f%%) — %s" % [
+				int(tst.get("passed", 0)), int(tst.get("tested", 0)),
+				float(tst.get("accuracy", 0.0)) * 100.0, _fmt_ts(tst.get("ts", 0))],
+				10, Color(0.55, 0.9, 0.7) if float(tst.get("accuracy", 0.0)) >= 0.4 else Color(0.95, 0.6, 0.4))
+
 	# ================= 1) SPREADING ACTIVATION =================
 	_mem_section("ATIVAÇÃO NEURAL — spreading activation (from→to, até 3 saltos)", Color(0.5, 0.8, 1.0))
 	if neural != null:
