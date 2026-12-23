@@ -269,17 +269,9 @@ func _finish_failed(reason: String, data: Dictionary) -> void:
 	current = {}
 
 func _save_history() -> void:
-	var f := FileAccess.open("user://data/research_history.json", FileAccess.WRITE)
-	if f == null:
-		return
-	f.store_string(JSON.stringify(history, "  "))
-	f.close()
+	get_node("/root/Database").save_json("research_history", history)
 
 func _load_history() -> void:
-	var f := FileAccess.open("user://data/research_history.json", FileAccess.READ)
-	if f == null:
-		return
-	var data = JSON.parse_string(f.get_as_text())
-	f.close()
+	var data = get_node("/root/Database").load_json("research_history")
 	if data is Array:
 		history = data
