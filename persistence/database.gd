@@ -12,12 +12,35 @@ func _path(key: String) -> String:
 	return "%s/%s.json" % [DATA_DIR, key]
 
 func save_json(key: String, data: Variant) -> bool:
-	var f := FileAccess.open(_path(key), FileAccess.WRITE)
+	var destination := _path(key)
+	var temporary := destination + ".tmp"
+	var backup := destination + ".bak"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DATA_DIR))
+	var f := FileAccess.open(temporary, FileAccess.WRITE)
 	if f == null:
-		push_error("Database: falha ao salvar " + key)
+		push_error("Database: falha ao abrir temporário de " + key)
 		return false
 	f.store_string(JSON.stringify(data, "  "))
+	f.flush()
 	f.close()
+	var abs_destination := ProjectSettings.globalize_path(destination)
+	var abs_temporary := ProjectSettings.globalize_path(temporary)
+	var abs_backup := ProjectSettings.globalize_path(backup)
+	var had_previous := FileAccess.file_exists(destination)
+	if had_previous:
+		var backup_error := DirAccess.rename_absolute(abs_destination, abs_backup)
+		if backup_error != OK:
+			DirAccess.remove_absolute(abs_temporary)
+			push_error("Database: não foi possível preservar " + key)
+			return false
+	var promote_error := DirAccess.rename_absolute(abs_temporary, abs_destination)
+	if promote_error != OK:
+		if had_previous and FileAccess.file_exists(abs_backup):
+			DirAccess.rename_absolute(abs_backup, abs_destination)
+		push_error("Database: falha ao finalizar " + key)
+		return false
+	if FileAccess.file_exists(abs_backup):
+		DirAccess.remove_absolute(abs_backup)
 	return true
 
 func load_json(key: String):
