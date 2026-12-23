@@ -1,0 +1,24 @@
+[gd_scene load_steps=4 format=3 uid="uid://computer_scene_uid"]
+
+[ext_resource type="Script" path="res://scripts/objects/computer.gd" id="1_computer"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_computer"]
+size = Vector3(0.6, 0.5, 0.5)
+
+[sub_resource type="StandardMaterial3D" id="Material_computer"]
+albedo_color = Color(0.8, 0.8, 0.9, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_computer"]
+material = SubResource("Material_computer")
+size = Vector3(0.6, 0.5, 0.5)
+
+[node name="Computer" type="StaticBody3D"]
+script = ExtResource("1_computer")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
+shape = SubResource("BoxShape3D_computer")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
+mesh = SubResource("BoxMesh_computer")

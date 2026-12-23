@@ -1,0 +1,31 @@
+# --- Godot 4 ---
+.godot/
+/android/
+.import/
+
+# Binários do editor Godot (não fazem parte do projeto — GitHub limita 100MB/arquivo)
+Godot*.exe
+Godot*.console.exe
+*.exe
+*.pck
+
+# Builds de exportação
+builds/
+export/
+
+# --- Arquivos de SO ---
+Thumbs.db
+Desktop.ini
+.DS_Store
+*~
+
+# --- Temporários / caches ---
+*.tmp
+*.log
+mono_crash.*.json
+
+# --- IDEs ---
+.vs/
+.vscode/
+.idea/
+*.swp

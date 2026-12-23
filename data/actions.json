@@ -1,0 +1,55 @@
+{
+  "actions": [
+    {
+      "id": "sleep",
+      "label": "Dormir",
+      "target": "bed",
+      "description": "Deitar na cama para recuperar energia. Use quando energia estiver baixa.",
+      "effects": {"energy": "+", "boredom": "-"}
+    },
+    {
+      "id": "research",
+      "label": "Pesquisar",
+      "target": "computer",
+      "description": "Usar o computador para pesquisar um tema do seu interesse e registrar conhecimento.",
+      "effects": {"curiosity": "-", "wellbeing": "+", "energy": "-"},
+      "extra_field": "topic"
+    },
+    {
+      "id": "exercise",
+      "label": "Exercitar-se",
+      "target": "weights",
+      "description": "Levantar pesos para melhorar condicionamento físico.",
+      "effects": {"conditioning": "+", "energy": "-", "wellbeing": "+"}
+    },
+    {
+      "id": "sit",
+      "label": "Sentar",
+      "target": "chair",
+      "description": "Sentar na cadeira para descansar um pouco ou observar o ambiente.",
+      "effects": {"boredom": "-"}
+    },
+    {
+      "id": "idle",
+      "label": "Não fazer nada",
+      "target": "none",
+      "description": "Ficar parada, sem objetivo. Válido quando você quer apenas existir.",
+      "effects": {}
+    },
+    {
+      "id": "observe",
+      "label": "Observar o quarto",
+      "target": "none",
+      "description": "Olhar ao redor, reparar nos objetos e no ambiente.",
+      "effects": {"curiosity": "+"}
+    }
+  ],
+  "targets": {
+    "bed": "Cama - local para dormir",
+    "computer": "Computador - ferramenta de pesquisa",
+    "weights": "Peso - halteres para exercício",
+    "chair": "Cadeira - local para sentar",
+    "door": "Porta - fechada, sem saída por enquanto",
+    "none": "Nenhum objeto necessário"
+  }
+}

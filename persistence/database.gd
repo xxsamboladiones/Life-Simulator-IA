@@ -1,0 +1,37 @@
+extends Node
+## Autoload "Database": persistência de dados do agente em arquivos JSON (user://data/).
+## Interface estável: se um plugin SQLite for adicionado depois, basta trocar
+## a implementação interna de save_json/load_json.
+
+const DATA_DIR := "user://data"
+
+func _ready() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DATA_DIR))
+
+func _path(key: String) -> String:
+	return "%s/%s.json" % [DATA_DIR, key]
+
+func save_json(key: String, data: Variant) -> bool:
+	var f := FileAccess.open(_path(key), FileAccess.WRITE)
+	if f == null:
+		push_error("Database: falha ao salvar " + key)
+		return false
+	f.store_string(JSON.stringify(data, "  "))
+	f.close()
+	return true
+
+func load_json(key: String):
+	var f := FileAccess.open(_path(key), FileAccess.READ)
+	if f == null:
+		return null
+	var parsed = JSON.parse_string(f.get_as_text())
+	f.close()
+	return parsed
+
+func has_key(key: String) -> bool:
+	return FileAccess.file_exists(_path(key))
+
+func delete_key(key: String) -> void:
+	var path := _path(key)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

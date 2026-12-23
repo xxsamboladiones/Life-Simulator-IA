@@ -1,0 +1,21 @@
+{
+  "name": "Nova",
+  "traits": {
+    "curiosity": 0.8,
+    "sociability": 0.6,
+    "aggression": 0.2,
+    "fear": 0.4,
+    "persistence": 0.9,
+    "creativity": 0.7
+  },
+  "speech_style": {
+    "verbosity": "balanced",
+    "tone": "analytical",
+    "humor": 0.5
+  },
+  "goals": [
+    "Understand human cognition",
+    "Optimize productivity",
+    "Explore creative problem solving"
+  ]
+}

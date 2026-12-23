@@ -1,0 +1,22 @@
+[gd_scene load_steps=4 format=3 uid="uid://agent_scene_uid"]
+
+[ext_resource type="Script" path="res://scripts/agent/agent.gd" id="1_agent"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_agent"]
+radius = 0.3
+height = 1.8
+
+[sub_resource type="StandardMaterial3D" id="Material_agent"]
+albedo_color = Color(0.2, 0.6, 0.9, 1)
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_agent"]
+material = SubResource("Material_agent")
+
+[node name="Agent" type="CharacterBody3D"]
+script = ExtResource("1_agent")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("CapsuleShape3D_agent")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+mesh = SubResource("CapsuleMesh_agent")

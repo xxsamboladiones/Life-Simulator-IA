@@ -1,0 +1,24 @@
+[gd_scene load_steps=4 format=3 uid="uid://weights_scene_uid"]
+
+[ext_resource type="Script" path="res://scripts/objects/weights.gd" id="1_weights"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_weights"]
+size = Vector3(0.4, 0.3, 0.4)
+
+[sub_resource type="StandardMaterial3D" id="Material_weights"]
+albedo_color = Color(0.4, 0.4, 0.4, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_weights"]
+material = SubResource("Material_weights")
+size = Vector3(0.4, 0.3, 0.4)
+
+[node name="Weights" type="StaticBody3D"]
+script = ExtResource("1_weights")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.15, 0)
+shape = SubResource("BoxShape3D_weights")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.15, 0)
+mesh = SubResource("BoxMesh_weights")
