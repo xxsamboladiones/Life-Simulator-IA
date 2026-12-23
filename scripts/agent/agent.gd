@@ -339,17 +339,22 @@ func _build_perception() -> Dictionary:
 # ---------------- Decisão (cérebro) ----------------
 
 func decide() -> void:
-	if decision_in_progress:
+	if decision_in_progress or not current_action.is_empty():
 		return
 	if Time.get_ticks_msec() - _last_decide_msec < DECIDE_COOLDOWN_MS:
 		return
 	_last_decide_msec = Time.get_ticks_msec()
-	# revalida disponibilidade do Ollama periodicamente
+	# Trava antes do await: impede duas decisões simultâneas durante o check HTTP.
+	decision_in_progress = true
+	var epoch := _decision_epoch
 	ollama_available = await _ollama.is_available()
+	if epoch != _decision_epoch:
+		decision_in_progress = false
+		return
 	if not ollama_available:
+		decision_in_progress = false
 		_fallback_decide()
 		return
-	decision_in_progress = true
 	var perception := _build_perception()
 	var memory_summary := memory.summarize(
 		int(config.get("memory", {}).get("recent_events_in_prompt", 12))
