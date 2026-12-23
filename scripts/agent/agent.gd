@@ -459,7 +459,69 @@ func _build_perception() -> Dictionary:
 		"state": State.keys()[state],
 		"personality": personality.get("traits", {}),
 		"neural_context": neural_ctx,
+		"recent_actions": _recent_action_ids(6),
 	}
+
+## Últimas ações decididas (mais recente primeiro) — o modelo vê a repetição.
+func _recent_action_ids(n: int) -> Array:
+	var out: Array = []
+	var events: Array = memory.events
+	for i in range(events.size() - 1, -1, -1):
+		var e: Dictionary = events[i]
+		if str(e.get("type", "")) == "decision":
+			out.append(str(e.get("data", {}).get("action", "?")))
+			if out.size() >= n:
+				break
+	return out
+
+## Quantas vezes seguidas a ação aparece no fim do histórico de decisões.
+func _action_streak(action_id: String) -> int:
+	var streak := 0
+	var events: Array = memory.events
+	for i in range(events.size() - 1, -1, -1):
+		var e: Dictionary = events[i]
+		if str(e.get("type", "")) != "decision":
+			continue
+		if str(e.get("data", {}).get("action", "")) == action_id:
+			streak += 1
+		else:
+			break
+	return streak
+
+## Escolhe ação alternativa para a necessidade mais urgente, evitando a banida.
+func _pick_diverse_action(banned: String) -> Dictionary:
+	var urgent := needs.most_urgent()
+	var snap := needs.snapshot()
+	var action := "idle"
+	var target := "none"
+	match urgent:
+		"energy":
+			action = "sleep"
+			target = "bed"
+		"boredom":
+			if snap["curiosity"] > 0.5:
+				action = "research"
+				target = "computer"
+			else:
+				action = "sit"
+				target = "chair"
+		"curiosity":
+			action = "research"
+			target = "computer"
+		"conditioning":
+			action = "exercise"
+			target = "weights"
+		_:
+			action = "exercise"
+			target = "weights"
+	if action == banned:
+		if banned == "research":
+			action = "exercise"
+			target = "weights"
+		else:
+			action = "research"
+			target = "computer"
+	return {"action": action, "target": target, "duration": 60.0}
 
 # ---------------- Decisão (cérebro) ----------------
 
@@ -565,6 +627,15 @@ func _apply_decision(data: Dictionary) -> void:
 		action = "observe"
 		target = "none"
 		duration = minf(duration, 30.0)
+	# anti-loop: mesma ação 3+ vezes seguidas força alternativa pela necessidade
+	var streak := _action_streak(action)
+	if streak >= 3:
+		var alt := _pick_diverse_action(action)
+		memory.add_event("loop_broken", {
+			"streak": streak, "from": action, "to": str(alt["action"])})
+		action = str(alt["action"])
+		target = str(alt["target"])
+		duration = float(alt["duration"])
 	if thought != "":
 		thought_logged.emit(thought)
 		memory.add_event("thought", {"text": thought})

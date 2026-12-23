@@ -47,6 +47,7 @@ POLÍTICA DE SONO E VARIEDADE:
 - Com energy > 0.6, NÃO durma — sua energia já está boa.
 - Não repita a mesma ação várias vezes seguidas: varie conforme suas necessidades e interesses.
 - Não repita pensamentos ou frases de memórias anteriores — cada ciclo é uma decisão nova.
+- O campo "recent_actions" lista suas últimas decisões: se a mesma ação se repete, escolha algo diferente.
 
 AÇÕES DISPONÍVEIS:
 %s
