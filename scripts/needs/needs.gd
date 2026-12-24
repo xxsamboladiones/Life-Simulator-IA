@@ -7,6 +7,7 @@ var boredom: float = 0.3       # tédio — sobe com o tempo
 var curiosity: float = 0.7     # curiosidade — pesquisa e observação influenciam
 var conditioning: float = 0.5  # condicionamento físico — exercício melhora
 var wellbeing: float = 0.7     # bem-estar — deriva da média das outras
+var conserving := false        # corpo economiza energia p/ terminar a ação antes de dormir
 
 var decay_rates: Dictionary = {
 	"energy": 0.0012,
@@ -30,7 +31,8 @@ func _load_config() -> void:
 			decay_rates[k] = float(cfg["needs"][k])
 
 func _process(delta: float) -> void:
-	energy = clampf(energy - decay_rates.get("energy", 0.0012) * delta, 0.0, 1.0)
+	if not conserving:
+		energy = clampf(energy - decay_rates.get("energy", 0.0012) * delta, 0.0, 1.0)
 	boredom = clampf(boredom + decay_rates.get("boredom_rise", 0.0008) * delta, 0.0, 1.0)
 	# curiosidade é um impulso que se regenera devagar; pesquisar a consome
 	curiosity = clampf(curiosity + decay_rates.get("curiosity_rise", 0.0006) * delta, 0.0, 1.0)

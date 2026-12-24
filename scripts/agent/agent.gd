@@ -42,6 +42,7 @@ var _needs_before: Dictionary = {}
 var _last_action_id := ""
 var _decision_epoch := 0  # incrementa quando um reflexo invalida decisão em voo
 var _sleep_energy_start := -1.0  # energia ao deitar — early-wake exige ganho real
+var _sleep_pending := false      # exausta mas termina a ação atual antes de dormir
 var _state_save_timer := 0.0
 const STATE_SAVE_INTERVAL := 10.0
 
@@ -267,11 +268,22 @@ func _check_urgent_needs(delta: float) -> void:
 		return
 	_urgent_check_accum = 0.0
 	var snap := needs.snapshot()
-	# colapso fisiológico: energia esgotada força sono imediato, ignorando o LLM
-	if float(snap.get("energy", 1.0)) <= 0.05 \
-			and state != State.SLEEPING \
+	# colapso fisiológico: energia esgotada força sono.
+	# Com ação em andamento, primeiro ela termina — o corpo entra em
+	# "conserving" (não gasta mais energia) e o sono vem ao concluir,
+	# em vez de cancelar a pesquisa/exercício no meio.
+	var energy := float(snap.get("energy", 1.0))
+	if energy <= 0.05 and state != State.SLEEPING \
 			and str(current_action.get("action", "")) != "sleep":
-		_force_sleep_reflex()
+		var busy := not current_action.is_empty() and state != State.IDLE
+		if energy <= 0.01 or not busy:
+			_force_sleep_reflex()
+		elif not _sleep_pending:
+			_sleep_pending = true
+			needs.conserving = true
+			memory.add_event("sleep_pending", {
+				"energy": energy,
+				"action": str(current_action.get("action", ""))})
 		return
 	var threshold := float(config.get("decision", {}).get("urgent_need_threshold", 0.25))
 	for k in snap.keys():
@@ -325,6 +337,7 @@ func _start_action_state() -> void:
 	match action:
 		"sleep":
 			state = State.SLEEPING
+			needs.conserving = false
 			_sleep_energy_start = needs.energy
 		"research":
 			state = State.RESEARCHING
@@ -349,6 +362,13 @@ func _begin_timed_state() -> void:
 		state = State.IDLE
 	action_elapsed = 0.0
 
+## Gasto de energia respeita "conserving": com sleep pendente o corpo
+## não gasta mais — só termina a ação e dorme.
+func _energy_delta(amount: float) -> void:
+	if needs.conserving and amount < 0.0:
+		return
+	needs.modify("energy", amount)
+
 func _apply_state_effects(delta: float) -> void:
 	match state:
 		State.SLEEPING:
@@ -358,14 +378,14 @@ func _apply_state_effects(delta: float) -> void:
 			needs.modify("boredom", -0.002 * delta)
 		State.EXERCISING:
 			needs.modify("conditioning", 0.004 * delta)
-			needs.modify("energy", -0.003 * delta)
+			_energy_delta(-0.003 * delta)
 			needs.modify("wellbeing", 0.001 * delta)
 		State.SITTING:
 			needs.modify("boredom", -0.0015 * delta)
 			needs.modify("energy", 0.0008 * delta)
 		State.RESEARCHING:
 			needs.modify("curiosity", -0.002 * delta)
-			needs.modify("energy", -0.0015 * delta)
+			_energy_delta(-0.0015 * delta)
 			needs.modify("boredom", -0.001 * delta)
 		State.OBSERVING:
 			needs.modify("curiosity", 0.001 * delta)
@@ -569,6 +589,17 @@ func _pick_diverse_action(banned: String) -> Dictionary:
 func decide() -> void:
 	if decision_in_progress or not current_action.is_empty():
 		return
+	# sono pendente: ação concluída com energia crítica — dorme sem LLM
+	if _sleep_pending:
+		_sleep_pending = false
+		needs.conserving = false
+		_apply_decision({
+			"thought": "Estou exausta — preciso dormir agora.",
+			"action": "sleep", "target": "bed",
+			"duration_seconds": 90.0, "topic": "", "goal": null,
+			"reflex": true
+		})
+		return
 	if Time.get_ticks_msec() - _last_decide_msec < DECIDE_COOLDOWN_MS:
 		return
 	_last_decide_msec = Time.get_ticks_msec()
@@ -617,6 +648,8 @@ func decide() -> void:
 func _force_sleep_reflex() -> void:
 	# corpo assume: cancela decisão e pesquisa pendentes antes de dormir.
 	_decision_epoch += 1
+	_sleep_pending = false
+	needs.conserving = false
 	if state == State.RESEARCHING and researcher != null:
 		researcher.cancel()
 	if _chat_req > 0:
