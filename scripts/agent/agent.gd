@@ -393,7 +393,8 @@ func _finish_action() -> void:
 			memory.add_event("sleep", {"energy_gained": result["needs_after"]["energy"]})
 			memory.reinforce("sleep", 0.05)
 		"research":
-			memory.add_event("research_done", {"topic": current_action.get("topic", "")})
+			# research_done já é registrado por _research_async com detalhes
+			# (fontes/conceitos); aqui só reforça a preferência da ação
 			memory.reinforce("research", 0.08)
 		"exercise":
 			memory.add_event("exercise", {"conditioning": result["needs_after"]["conditioning"]})
@@ -419,7 +420,10 @@ func _do_research(topic: String) -> void:
 func _research_async(topic: String) -> void:
 	var res: Dictionary = await researcher.research(topic)
 	if res.get("ok", false):
-		memory.add_knowledge(topic, str(res.get("summary", "")), 0.7)
+		# confiança proporcional à corroboração: mais fontes independentes
+		# sustentando o tema => conhecimento mais confiável
+		var kconf := minf(0.9, 0.5 + 0.1 * int(res.get("sources", 0)))
+		memory.add_knowledge(topic, str(res.get("summary", "")), kconf)
 		memory.add_event("research_done", {
 			"topic": topic, "sources": res.get("sources", 0),
 			"concepts": res.get("concepts", 0)
@@ -499,14 +503,23 @@ const FALLBACK_TOPICS := [
 ]
 
 func _suggest_topic() -> String:
-	var known := memory.knowledge_topics()
 	var candidates: Array = []
 	for t in FALLBACK_TOPICS:
-		if not known.has(t):
+		if _similar_known_topic(t) == "":
 			candidates.append(t)
 	if candidates.is_empty():
 		return FALLBACK_TOPICS[randi() % FALLBACK_TOPICS.size()]
 	return str(candidates[randi() % candidates.size()])
+
+## Retorna o tópico já pesquisado mais similar ao texto (ou "" se inédito).
+func _similar_known_topic(topic: String) -> String:
+	if _neural == null:
+		return ""
+	for known in memory.knowledge_topics():
+		if known is String and known != "" \
+				and _neural.topic_similarity(topic, known) >= 0.8:
+			return known
+	return ""
 
 ## Escolhe ação alternativa para a necessidade mais urgente, evitando a banida.
 func _pick_diverse_action(banned: String) -> Dictionary:
@@ -678,7 +691,20 @@ func _apply_decision(data: Dictionary) -> void:
 			duration = minf(duration, 30.0)
 			forced_topic = ""
 		else:
-			forced_topic = topic_str
+			# anti-repetição temática: tópico muito similar a um já pesquisado
+			# é substituído por sugestão inédita (evita re-pesquisar o mesmo)
+			var dup_of := _similar_known_topic(topic_str)
+			if dup_of != "":
+				var fresh := _suggest_topic()
+				if _similar_known_topic(fresh) == "":
+					memory.add_event("decision_adjusted", {
+						"requested": "research", "reason": "topic_repeat",
+						"original": topic_str.left(60), "substitute": fresh})
+					forced_topic = fresh
+				else:
+					forced_topic = topic_str
+			else:
+				forced_topic = topic_str
 	if thought != "":
 		thought_logged.emit(thought)
 		memory.add_event("thought", {"text": thought})

@@ -33,6 +33,7 @@ var _tags_epoch := 0
 var _tags_done_epoch := -1
 var _tags_ok := false
 var _tags_check_in_progress := false
+var _tags_completed_count := 0
 
 func _ready() -> void:
 	_tags_http = HTTPRequest.new()
@@ -336,6 +337,14 @@ func is_available(force := false) -> bool:
 	if _tags_done_epoch != epoch:
 		# Não deixa uma requisição antiga presa ocupando o HTTPRequest.
 		_tags_http.cancel_request()
+		# Drena o request_completed do cancelamento antes de liberar o check:
+		# sem isso, a conclusão atrasada do request cancelado poderia ser
+		# atribuída à verificação seguinte (_on_tags_completed usa o epoch atual).
+		var completions_before := _tags_completed_count
+		var flush_deadline := Time.get_ticks_msec() + 500
+		while Time.get_ticks_msec() < flush_deadline \
+				and _tags_completed_count == completions_before:
+			await get_tree().process_frame
 		_complete_availability_check(false, now, epoch)
 		return false
 	_complete_availability_check(_tags_ok, now, epoch)
@@ -352,6 +361,7 @@ func _complete_availability_check(ok: bool, started_at: int, epoch: int) -> void
 	availability_check_finished.emit(ok)
 
 func _on_tags_completed(_result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_tags_completed_count += 1
 	if not _tags_check_in_progress:
 		return
 	_tags_done_epoch = _tags_epoch

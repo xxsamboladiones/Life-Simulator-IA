@@ -262,6 +262,11 @@ func _find_similar_concept(name: String) -> String:
 				return id
 	return ""
 
+## Similaridade temática (0..1) entre dois textos — usada para
+## deduplicar tópicos de pesquisa sem depender de conceitos existentes.
+func topic_similarity(a: String, b: String) -> float:
+	return _dice_similarity(a, b)
+
 func _origin_rank(origin: String) -> int:
 	match origin:
 		"experiencia": return 3
@@ -619,7 +624,6 @@ func add_inferred_synapse(from_name: String, to_name: String, relation: String,
 	var to_c := ensure_concept(to_name, "conceito", origin)
 	if from_c.is_empty() or to_c.is_empty():
 		return {}
-	_evict_if_full_synapse()
 	var id := "%s>%s>%s" % [from_c["id"], to_c["id"], relation]
 	var now := Time.get_unix_time_from_system()
 	evidence["ts"] = now
@@ -639,6 +643,9 @@ func add_inferred_synapse(from_name: String, to_name: String, relation: String,
 		save_data()
 		neural_changed.emit()
 		return s
+	# Eviction só quando for realmente criar uma sinapse nova —
+	# reforçar uma existente nunca pode remover outra relação.
+	_evict_if_full_synapse()
 	var s := {
 		"id": id, "from": from_c["id"], "to": to_c["id"], "relation": relation,
 		"weight": 0.25, "confidence": confidence, "reinforcements": 0,
@@ -654,7 +661,10 @@ func add_inferred_synapse(from_name: String, to_name: String, relation: String,
 
 ## Recupera contexto por ativação lexical + propagação direcional limitada.
 ## A ativação só percorre sinapses from -> to, com decaimento por peso/confiança.
-func recall_for_agent(needs_snap: Dictionary, last_action_id: String, goals: Array, limit_concepts := 6) -> Dictionary:
+## readonly=true não incrementa `activations`: observação da rede
+## (painel, observer) não deve produzir efeitos colaterais cognitivos.
+func recall_for_agent(needs_snap: Dictionary, last_action_id: String, goals: Array,
+		limit_concepts := 6, readonly := false) -> Dictionary:
 	var terms: Array = []
 	for need in needs_snap.keys():
 		var value := float(needs_snap[need])
@@ -721,7 +731,8 @@ func recall_for_agent(needs_snap: Dictionary, last_action_id: String, goals: Arr
 	for i in mini(scored.size(), limit_concepts):
 		var id := str(scored[i][1])
 		var concept: Dictionary = concepts[id]
-		concept["activations"] = int(concept.get("activations", 0)) + 1
+		if not readonly:
+			concept["activations"] = int(concept.get("activations", 0)) + 1
 		picked.append({
 			"name": concept.get("name", id),
 			"category": concept.get("category", "conceito"),

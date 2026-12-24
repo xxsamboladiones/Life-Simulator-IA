@@ -25,6 +25,7 @@ var current: Dictionary = {}
 var _research_active := false
 var _cancel_requested := false
 var _active_ollama_request_id := -1
+var _run_id := 0
 
 var _ollama
 var _neural
@@ -39,7 +40,8 @@ func _ready() -> void:
 	_load_history()
 
 func _emit(type: String, data: Dictionary = {}) -> void:
-	research_event.emit(type, data.merged({"ts": Time.get_unix_time_from_system()}, true))
+	research_event.emit(type, data.merged(
+		{"ts": Time.get_unix_time_from_system(), "run": _run_id}, true))
 
 # ---------------- Pipeline principal ----------------
 
@@ -51,6 +53,7 @@ func research(topic: String) -> Dictionary:
 		return {"ok": false, "error": "já existe uma pesquisa em andamento", "topic": topic}
 	_research_active = true
 	_cancel_requested = false
+	_run_id += 1
 	var result: Dictionary = await _run_research(topic)
 	_research_active = false
 	return result
@@ -209,7 +212,10 @@ para resumir e extrair conceitos e relações sobre o tema.
 Tarefas:
 1. Resuma o aprendizado em 3-5 frases (campo "summary").
 2. Extraia conceitos relevantes (campo "concepts": lista de {"name","description","category"}).
-3. Extraia relações entre conceitos (campo "relations": lista de {"from","to","relation"}, ex: {"from":"Redes neurais","to":"aprendizado","relation":"usam"}).
+3. Extraia relações entre conceitos (campo "relations": lista de {"from","to","relation","confidence"},
+   ex: {"from":"Redes neurais","to":"aprendizado","relation":"usam","confidence":0.8}).
+   "confidence" é um número de 0 a 1: o quanto o texto das fontes realmente sustenta a relação.
+   Use valores baixos quando a relação for inferência sua e não estiver explícita nas fontes.
 
 Responda APENAS JSON: {"summary":"...","concepts":[...],"relations":[...]}""" % [topic, query, safe_corpus]
 	var messages := [{"role": "user", "content": prompt}]
@@ -247,11 +253,17 @@ Responda APENAS JSON: {"summary":"...","concepts":[...],"relations":[...]}""" % 
 		relation_items = []
 	for r in relation_items.slice(0, 40):
 		if r is Dictionary and str(r.get("from", "")).strip_edges() != "" and str(r.get("to", "")).strip_edges() != "":
+			# confiança por evidência: o LLM avalia o quanto as fontes
+			# sustentam CADA relação (não um valor fixo para todas)
+			var conf := 0.4
+			var cv: Variant = r.get("confidence")
+			if cv is float or cv is int:
+				conf = clampf(float(cv), 0.1, 0.9)
 			_neural.add_inferred_synapse(
 				str(r["from"]).strip_edges().substr(0, 80),
 				str(r["to"]).strip_edges().substr(0, 80),
 				str(r.get("relation", "relacionado")).substr(0, 60),
-				0.4, {"research": topic, "query": query, "sources": source_refs}, "pesquisa")
+				conf, {"research": topic, "query": query, "sources": source_refs}, "pesquisa")
 			n_relations += 1
 	return {
 		"summary": str(parsed.get("summary", "")),

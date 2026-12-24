@@ -335,8 +335,9 @@ func _refresh_memory_panel() -> void:
 			seeds.append("goal:%s" % str(g).left(30))
 		_mem_line("sementes: %s" % (" ".join(seeds) if seeds.size() > 0 else "nenhuma"),
 			10, Color(0.6, 0.7, 0.85))
+		# readonly: observar o painel não pode alterar a rede (sem side-effects)
 		var rec: Dictionary = neural.recall_for_agent(
-			snap, agent._last_action_id, mem.active_goals())
+			snap, agent._last_action_id, mem.active_goals(), 6, true)
 		var concepts: Array = rec.get("concepts", [])
 		var relations: Array = rec.get("relations", [])
 		if concepts.is_empty():

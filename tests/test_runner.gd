@@ -179,6 +179,57 @@ func _test_neural_brain() -> void:
 		"peso de sinapse velha decaiu")
 	_check(not nb3.concepts.has("isolado_x"), "conceito isolado removido")
 
+	# 15) eviction só ao CRIAR sinapse: reforçar existente nunca remove outra
+	var pad_id := "evict_pad"
+	while nb3.synapses.size() < NeuralBrain.MAX_SYNAPSES - 1:
+		var i: int = nb3.synapses.size()
+		nb3.synapses["%s>%d>x" % [pad_id, i]] = {
+			"id": "%s>%d>x" % [pad_id, i], "from": pad_id, "to": "alvo%d" % i,
+			"relation": "x", "weight": 0.9, "confidence": 0.5,
+			"reinforcements": 0, "evidence": [{}], "history": [],
+			"origin": "inferido", "created": 0, "updated": 0, "last_seen": 0}
+	# vítima fraca para o teste de criação
+	var victim_id := "%s>%d>x" % [pad_id, NeuralBrain.MAX_SYNAPSES]
+	nb3.synapses[victim_id] = {
+		"id": victim_id, "from": pad_id, "to": "alvo_vitima",
+		"relation": "x", "weight": 0.01, "confidence": 0.5,
+		"reinforcements": 0, "evidence": [{}], "history": [],
+		"origin": "inferido", "created": 0, "updated": 0, "last_seen": 0}
+	var cap_size: int = nb3.synapses.size()
+	# reforço de sinapse existente no teto: tamanho não pode mudar
+	nb3.add_inferred_synapse("Origem teste", "Destino teste", "conecta", 0.5, {}, "pesquisa")
+	_check(nb3.synapses.size() == cap_size,
+		"reforço no teto não evicta sinapse", "%d -> %d" % [cap_size, nb3.synapses.size()])
+	# criação no teto evicta a aresta mais fraca (weight 0.01)
+	nb3.add_inferred_synapse("Origem Evict", "Destino Evict Novo", "cria", 0.5, {}, "pesquisa")
+	_check(nb3.synapses.size() == cap_size, "criação no teto mantém teto", str(nb3.synapses.size()))
+	_check(not nb3.synapses.has(victim_id), "aresta mais fraca foi a vítima")
+	nb3.synapses.erase(victim_id)  # já removida; garante limpeza se falhou
+	for id in nb3.synapses.keys():
+		if str(id).begins_with(pad_id + ">"):
+			nb3.synapses.erase(id)
+
+	# 16) recall readonly não produz efeitos colaterais
+	var seed_id := ""
+	for id in nb3.concepts.keys():
+		if str(nb3.concepts[id].get("name", "")) == "Semente teste":
+			seed_id = id
+	_check(seed_id != "", "conceito 'Semente teste' existe para teste readonly")
+	if seed_id != "":
+		var a0 := int(nb3.concepts[seed_id].get("activations", 0))
+		nb3.recall_for_agent(_needs_dict(1.0, 0.0, 1.0, 1.0, 1.0), "", ["Semente teste"], 6, true)
+		_check(int(nb3.concepts[seed_id].get("activations", 0)) == a0,
+			"recall readonly não incrementa activations")
+		nb3.recall_for_agent(_needs_dict(1.0, 0.0, 1.0, 1.0, 1.0), "", ["Semente teste"], 6, false)
+		_check(int(nb3.concepts[seed_id].get("activations", 0)) == a0 + 1,
+			"recall normal incrementa activations")
+
+	# 17) similaridade temática para dedup de pesquisa
+	_check(nb3.topic_similarity("redes neurais", "rede neural") >= 0.8,
+		"tópicos equivalentes detectados como similares")
+	_check(nb3.topic_similarity("inteligência artificial", "culinária japonesa") < 0.5,
+		"tópicos distintos não confundidos")
+
 	nb.queue_free()
 	nb2.queue_free()
 	nb3.queue_free()
