@@ -421,8 +421,12 @@ func _research_async(topic: String) -> void:
 	var res: Dictionary = await researcher.research(topic)
 	if res.get("ok", false):
 		# confiança proporcional à corroboração: mais fontes independentes
-		# sustentando o tema => conhecimento mais confiável
+		# sustentando o tema => conhecimento mais confiável.
+		# Sem extração via LLM (degraded), o "summary" é texto bruto da fonte:
+		# confiança baixa, nunca corroborada.
 		var kconf := minf(0.9, 0.5 + 0.1 * int(res.get("sources", 0)))
+		if bool(res.get("degraded", false)):
+			kconf = minf(kconf, 0.3)
 		memory.add_knowledge(topic, str(res.get("summary", "")), kconf)
 		memory.add_event("research_done", {
 			"topic": topic, "sources": res.get("sources", 0),
@@ -788,7 +792,7 @@ func _fallback_decide() -> void:
 	current_action = {
 		"action": action, "target": target,
 		"duration_seconds": 45.0,
-		"topic": "inteligência artificial",
+		"topic": _suggest_topic() if action == "research" else "",
 		"decided_at": _world.clock_string(),
 		"fallback": true
 	}

@@ -143,7 +143,8 @@ func _run_research(topic: String) -> Dictionary:
 	var result := {
 		"ok": true, "topic": topic, "query": query, "summary": summary,
 		"sources": sources.size(), "concepts": current["concepts"],
-		"relations": current["relations"]
+		"relations": current["relations"],
+		"degraded": bool(extraction.get("degraded", false))
 	}
 	_finish_completed(result)
 	return result
@@ -221,16 +222,16 @@ Responda APENAS JSON: {"summary":"...","concepts":[...],"relations":[...]}""" % 
 	var messages := [{"role": "user", "content": prompt}]
 	var req: int = _ollama.chat(messages, true)
 	if req < 0:
-		return {"summary": corpus.substr(0, 300), "concepts": 0, "relations": 0}
+		return {"summary": corpus.substr(0, 300), "concepts": 0, "relations": 0, "degraded": true}
 	_active_ollama_request_id = req
 	var res: Dictionary = await _ollama.wait_result(req)
 	if _active_ollama_request_id == req:
 		_active_ollama_request_id = -1
 	if _cancel_requested or not res.get("ok", false):
-		return {"summary": corpus.substr(0, 300), "concepts": 0, "relations": 0}
+		return {"summary": corpus.substr(0, 300), "concepts": 0, "relations": 0, "degraded": true}
 	var parsed = res.get("parsed", {})
 	if not (parsed is Dictionary):
-		return {"summary": corpus.substr(0, 300), "concepts": 0, "relations": 0}
+		return {"summary": corpus.substr(0, 300), "concepts": 0, "relations": 0, "degraded": true}
 
 	# registra no Neural Brain (origem "pesquisa" = não confirmado ainda)
 	var n_concepts := 0
