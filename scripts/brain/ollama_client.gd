@@ -218,10 +218,10 @@ func chat(messages: Array, use_json_format: bool = true) -> int:
 		"messages": messages,
 		"stream": true,
 		"keep_alive": "30m",
-		# num_ctx 8192: o default do Ollama é o máximo do modelo (32k), o que
-		# infla o KV cache em CPU e derruba a velocidade. 8k cobre com folga
-		# o maior prompt (extração ~6000 chars de corpus).
-		"options": {"temperature": 0.7, "num_ctx": 8192, "num_predict": 1024}
+		# num_ctx 4096: alinhado ao limite configurado no Ollama (default do
+		# servidor). Cobre o maior prompt do sistema (extração ~6k chars de
+		# corpus ≈ 2k tokens + instruções + saída JSON) com margem.
+		"options": {"temperature": 0.7, "num_ctx": 4096, "num_predict": 1024}
 	}
 	if use_json_format:
 		payload["format"] = "json"
