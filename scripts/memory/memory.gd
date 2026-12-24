@@ -115,7 +115,18 @@ const HIDE_FROM_PROMPT := ["decision_adjusted", "loop_broken", "invalid_decision
 func summarize(recent_n: int = 12) -> Dictionary:
 	var visible: Array = []
 	for e in recent_events(recent_n):
-		if not HIDE_FROM_PROMPT.has(str(e.get("type", ""))):
+		var etype := str(e.get("type", ""))
+		if HIDE_FROM_PROMPT.has(etype):
+			continue
+		# pensamentos longos são o maior peso do prompt: trunca para ~180
+		# chars (o texto integral continua nos eventos/painel)
+		if etype == "thought":
+			var c: Dictionary = e.duplicate(true)
+			var t := str(c.get("data", {}).get("text", ""))
+			if t.length() > 180:
+				c["data"]["text"] = t.substr(0, 180) + "…"
+			visible.append(c)
+		else:
 			visible.append(e)
 	return {
 		"recent_events": visible,

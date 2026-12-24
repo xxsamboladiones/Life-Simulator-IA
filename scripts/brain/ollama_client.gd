@@ -217,7 +217,11 @@ func chat(messages: Array, use_json_format: bool = true) -> int:
 		"model": model,
 		"messages": messages,
 		"stream": true,
-		"options": {"temperature": 0.7}
+		"keep_alive": "30m",
+		# num_ctx 8192: o default do Ollama é o máximo do modelo (32k), o que
+		# infla o KV cache em CPU e derruba a velocidade. 8k cobre com folga
+		# o maior prompt (extração ~6000 chars de corpus).
+		"options": {"temperature": 0.7, "num_ctx": 8192, "num_predict": 1024}
 	}
 	if use_json_format:
 		payload["format"] = "json"
@@ -245,7 +249,8 @@ func generate(prompt: String) -> int:
 		"model": model,
 		"prompt": prompt,
 		"stream": true,
-		"options": {"temperature": 0.8}
+		"keep_alive": "30m",
+		"options": {"temperature": 0.8, "num_ctx": 4096}
 	}
 	var host_port := _parse_base()
 	_requests[id] = {
@@ -383,7 +388,8 @@ func _log_generation(result: Dictionary) -> void:
 		"error_kind": result.get("error_kind", -1),
 		"error": result.get("error", ""),
 		"chars": str(result.get("content", "")).length(),
-		"eval_count": result.get("eval_count", 0)
+		"eval_count": result.get("eval_count", 0),
+		"prompt_eval_count": result.get("prompt_eval_count", 0)
 	})
 	if generation_log.size() > LOG_CAP:
 		generation_log = generation_log.slice(generation_log.size() - LOG_CAP)
