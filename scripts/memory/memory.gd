@@ -40,15 +40,31 @@ func _process(delta: float) -> void:
 
 # ---------- Eventos ----------
 
+## Chave de similaridade para pensamentos: prefixo normalizado. O modelo
+## repete a mesma ideia com pequenas variações no final ("descanso." vs
+## "descans." vs "...ligeira") — o prefixo captura a âncora sem depender
+## de match exato.
+func _thought_key(text: String) -> String:
+	var out := ""
+	for i in text.length():
+		var c := text.substr(i, 1).to_lower()
+		var code := c.unicode_at(0)
+		var is_alnum := (code >= 97 and code <= 122) or (code >= 48 and code <= 57)
+		if is_alnum:
+			out += c
+		elif out != "" and not out.ends_with(" "):
+			out += " "
+	return out.strip_edges().substr(0, 100)
+
 func add_event(type: String, data: Dictionary = {}) -> void:
 	# evita echo chamber: pensamento repetido dentro dos últimos 10 não entra
 	if type == "thought":
-		var text := str(data.get("text", "")).strip_edges()
+		var key := _thought_key(str(data.get("text", "")))
 		var checked := 0
 		for i in range(events.size() - 1, -1, -1):
 			var e: Dictionary = events[i]
 			if str(e.get("type", "")) == "thought":
-				if str(e.get("data", {}).get("text", "")).strip_edges() == text:
+				if _thought_key(str(e.get("data", {}).get("text", ""))) == key:
 					return
 				checked += 1
 				if checked >= 10:
@@ -159,14 +175,14 @@ func load_data() -> void:
 ## (echo de sessões antigas onde o modelo repetia a mesma ideia).
 func _dedupe_events() -> void:
 	var out: Array = []
-	var recent_thoughts: Array = []
+	var recent_keys: Array = []
 	for e in events:
 		if e is Dictionary and str(e.get("type", "")) == "thought":
-			var text := str(e.get("data", {}).get("text", "")).strip_edges()
-			if text in recent_thoughts:
+			var key := _thought_key(str(e.get("data", {}).get("text", "")))
+			if key in recent_keys:
 				continue
-			recent_thoughts.append(text)
-			if recent_thoughts.size() > 10:
-				recent_thoughts.pop_front()
+			recent_keys.append(key)
+			if recent_keys.size() > 10:
+				recent_keys.pop_front()
 		out.append(e)
 	events = out

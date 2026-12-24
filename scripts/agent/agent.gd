@@ -366,6 +366,7 @@ func _apply_state_effects(delta: float) -> void:
 		State.RESEARCHING:
 			needs.modify("curiosity", -0.002 * delta)
 			needs.modify("energy", -0.0015 * delta)
+			needs.modify("boredom", -0.001 * delta)
 		State.OBSERVING:
 			needs.modify("curiosity", 0.001 * delta)
 			needs.modify("boredom", -0.0005 * delta)
@@ -682,6 +683,30 @@ func _apply_decision(data: Dictionary) -> void:
 		target = str(alt["target"])
 		duration = float(alt["duration"])
 		forced_topic = str(alt.get("topic", ""))
+	# curiosidade saturada: é um impulso, não déficit — se o modelo insiste
+	# em ações passivas com curiosity no máximo e não pesquisou há pouco,
+	# a pesquisa é forçada (mesmo padrão do guard de saciedade do sono)
+	if action in ["sit", "idle", "observe"] and needs.curiosity >= 0.9:
+		var researched_recently := false
+		var decisions_seen := 0
+		for i in range(memory.events.size() - 1, -1, -1):
+			var e: Dictionary = memory.events[i]
+			if str(e.get("type", "")) != "decision":
+				continue
+			decisions_seen += 1
+			if str(e.get("data", {}).get("action", "")) == "research":
+				researched_recently = true
+				break
+			if decisions_seen >= 8:
+				break
+		if not researched_recently:
+			memory.add_event("decision_adjusted", {
+				"requested": action, "reason": "curiosity_saturated",
+				"curiosity": needs.curiosity, "substitute": "research"})
+			action = "research"
+			target = "computer"
+			duration = minf(duration, 120.0)
+			forced_topic = _suggest_topic()
 	# pesquisa sem tópico válido não pode executar (geraria fontes aleatórias)
 	if action == "research":
 		var topic_raw: Variant = data.get("topic")
